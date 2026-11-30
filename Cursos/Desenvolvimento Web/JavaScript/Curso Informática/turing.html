@@ -85,6 +85,20 @@ input[type="range"]::-webkit-slider-thumb {-webkit-appearance: none;appearance: 
   border: 2px solid #273E74;cursor: pointer;box-shadow: 0 2px 5px rgba(0,0,0,0.3);}
 input[type="range"]::-moz-range-thumb {width: 22px;height: 22px;background: #273E74;cursor: pointer;border-radius: 50%;
   border: 3px solid white;box-shadow: 0 2px 5px rgba(0,0,0,0.3);}
+/* efeitos de execução */
+.cell.tick::after{content:"";position:absolute;inset:-5px;border:3px solid #c9a227;pointer-events:none;animation:ring var(--fx,.42s) ease-out forwards}
+@keyframes ring{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.55)}}
+.cell.head.tick::before{animation:arr var(--fx,.42s) ease-out}
+@keyframes arr{0%{transform:translateY(-12px);color:#c9a227}100%{transform:none}}
+.cell.wrote{animation:wr var(--fx,.42s) ease-out}
+@keyframes wr{0%{background:#c9a227;color:#fff;transform:scale(1.28);box-shadow:0 0 14px 3px rgba(201,162,39,.8)}60%{transform:scale(1.08)}100%{transform:none}}
+.cell.kept{animation:kp var(--fx,.42s) ease-out}
+@keyframes kp{0%{background:#cfd6f5}}
+.result-item b.bump{animation:bump var(--fx,.42s) ease-out}
+@keyframes bump{0%{transform:scale(1.35);color:#c9a227}100%{transform:none}}
+.status.tick{animation:stk var(--fx,.42s) ease-out}
+@keyframes stk{0%{box-shadow:inset 6px 0 0 #c9a227;filter:brightness(.96)}100%{box-shadow:none}}
+@media(prefers-reduced-motion:reduce){.cell.tick::after,.cell.head.tick::before,.cell.wrote,.cell.kept,.result-item b.bump,.status.tick{animation:none}}
 @media(max-width:800px){.section{padding:15px}.container{padding:5px 10px}.tm-bar{padding:10px}.tm-bar select{width:100%}.two{grid-template-columns:1fr}h1{font-size:1.9em}}
 </style>
 </head>
@@ -151,7 +165,7 @@ input[type="range"]::-moz-range-thumb {width: 22px;height: 22px;background: #273
             <button onclick="stepBtn()">Passo</button>
             <button id="runBtn" onclick="toggleRun()">Executar</button>
         </div>
-        <div style="flex:1 1 200px"><label>Velocidade: <span id="spdTxt"></span></label><input type="range" id="spd" min="1" max="12" value="6" style="width:100%" oninput="spdUpd()"></div>
+        <div style="flex:1 1 200px"><label>Velocidade: <span id="spdTxt"></span></label><input type="range" id="spd" min="1" max="12" value="1" style="width:100%" oninput="spdUpd()"></div>
     </div>
 
     <div class="tape-wrap"><div class="tape" id="tape"></div></div>
@@ -464,6 +478,7 @@ function render(f,keep){
         const c=M.T[i]??'_',hd=i===M.pos;
         h+=`<div class="cell${hd?' head':''}">${c==='_'?'<span style="opacity:.3">_</span>':c}<small>${i}</small></div>`;
     }
+    const pv={st:E('hSt').textContent,sym:E('hSym').textContent,pos:E('hPos').textContent};
     t.innerHTML=h;
     const hd=t.children[half];
     wrap.style.scrollBehavior=(f&&SPS[E('spd').value-1]<=12)?'smooth':'auto';
@@ -471,6 +486,30 @@ function render(f,keep){
     E('hSt').textContent=M.st;E('hSym').textContent=M.T[M.pos]??'_';
     E('hN').textContent=M.steps;E('hPos').textContent=M.pos;
     hl(f);
+    if(f)stepFx(t,half,pv);
+}
+/* efeito visual de cada passo: anel no cabeçote, célula escrita, deslizar da fita e contadores */
+function stepFx(t,half,pv){
+    const sps=SPS[E('spd').value-1],manual=!timer;
+    if(!manual&&sps>12)return;
+    const dur=manual?420:Math.max(90,Math.min(420,1000/sps*.85));
+    const H=M.H[M.H.length-1];if(!H)return;
+    document.documentElement.style.setProperty('--fx',dur+'ms');
+    const hd=t.children[half];
+    hd.classList.add('tick');
+    const wc=t.children[H.p-(vc-half)];
+    if(wc)wc.classList.add(H.v===M.T[H.p]?'kept':'wrote');
+    const d=H.r.d;
+    if((d==='D'||d==='E')&&t.children.length>1&&t.animate&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+        const step=t.children[1].offsetLeft-t.children[0].offsetLeft;
+        t.animate([{transform:`translateX(${d==='D'?step:-step}px)`},{transform:'none'}],{duration:dur*.8,easing:'ease-out'});
+    }
+    const bump=id=>{const el=E(id);el.classList.remove('bump');void el.offsetWidth;el.classList.add('bump')};
+    bump('hN');
+    if(pv.st!==E('hSt').textContent)bump('hSt');
+    if(pv.sym!==E('hSym').textContent)bump('hSym');
+    if(pv.pos!==E('hPos').textContent)bump('hPos');
+    const sb=E('status');sb.classList.remove('tick');void sb.offsetWidth;sb.classList.add('tick');
 }
 const DIR={D:'direita',E:'esquerda',P:'não se move'};
 const cpSnap=()=>({st:M.st,pos:M.pos,T:{...M.T}});
