@@ -110,6 +110,13 @@ function stopPlayback() {
 //  decaimento em dois estágios, ruído do martelo, filtro que escurece com o
 //  tempo, compressor e uma reverberação leve de sala.
 // =====================================================================
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_MOBILE = IS_IOS || /Android/i.test(navigator.userAgent) || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
+// Celular usa os arquivos mp3 (sound/<nota>.mp3); computador usa a síntese.
+// Para forçar um modo, troque por true (mp3) ou false (síntese).
+const USE_SAMPLES = IS_MOBILE;
+
 let audioContext = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
 
 // Parâmetros para ajustar o timbre de ouvido
@@ -120,19 +127,31 @@ const PIANO = {
     brightness: 1.0,    // brilho (multiplica a frequência de corte do filtro)
     hammerNoise: 0.07,  // intensidade do "toc" do martelo
     reverb: 0.18,       // quantidade de reverb (0 = seco)
-    maxVoices: 40       // limite de notas simultâneas
+    maxVoices: IS_MOBILE ? 16 : 28   // limite de notas simultâneas (menos no celular)
 };
 
 // Cadeia de saída: vozes -> masterGain -> compressor -> saída (+ reverb)
 const masterGain = audioContext.createGain();
 const compressor = audioContext.createDynamicsCompressor();
-compressor.threshold.value = -16;
-compressor.knee.value = 24;
-compressor.ratio.value = 4;
-compressor.attack.value = 0.003;
+compressor.threshold.value = -20;
+compressor.knee.value = 30;
+compressor.ratio.value = 3;
+compressor.attack.value = 0.01;
 compressor.release.value = 0.25;
+// Limitador suave (tanh): nunca estoura/distorce de forma áspera, mesmo com muitas notas
+const softClip = audioContext.createWaveShaper();
+(() => {
+    const n = 2048, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+        const x = (i / (n - 1)) * 2 - 1;
+        curve[i] = Math.tanh(1.5 * x) / 1.5;
+    }
+    softClip.curve = curve;
+    softClip.oversample = '2x';
+})();
+softClip.connect(audioContext.destination);
 masterGain.connect(compressor);
-compressor.connect(audioContext.destination);
+compressor.connect(softClip);
 
 function makeImpulseResponse(seconds) {
     const rate = audioContext.sampleRate;
@@ -149,13 +168,15 @@ function makeImpulseResponse(seconds) {
     }
     return ir;
 }
-const reverb = audioContext.createConvolver();
-const reverbGain = audioContext.createGain();
-reverb.buffer = makeImpulseResponse(1.8);
-reverbGain.gain.value = PIANO.reverb;
-compressor.connect(reverb);
-reverb.connect(reverbGain);
-reverbGain.connect(audioContext.destination);
+if (!USE_SAMPLES) {   // o reverb só é usado na síntese
+    const reverb = audioContext.createConvolver();
+    const reverbGain = audioContext.createGain();
+    reverb.buffer = makeImpulseResponse(IS_MOBILE ? 0.8 : 1.8);
+    reverbGain.gain.value = PIANO.reverb;
+    compressor.connect(reverb);
+    reverb.connect(reverbGain);
+    reverbGain.connect(softClip);
+}
 
 // Ruído usado no ataque do martelo
 const noiseBuffer = (() => {
@@ -166,21 +187,46 @@ const noiseBuffer = (() => {
     return buf;
 })();
 
-// Navegadores (principalmente iOS/Safari) só liberam o áudio após um gesto do usuário
+// ---- Áudio no celular ------------------------------------------------
+// 1) O navegador só libera o áudio depois de um gesto (no iOS, de preferência touchend/click).
+// 2) No iPhone, o botão de silencioso muda mudo o Web Audio, a menos que a sessão seja "playback".
+// 3) O contexto pode ser suspenso/interrompido (trocar de app, ligação, bloquear a tela),
+//    por isso os ouvintes ficam sempre ativos e retomam o áudio quando preciso.
+let silentEl = null;
+function makeSilentWavUrl() {
+    const sr = 8000, n = sr / 2;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const v = new DataView(buf);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
 const unlockEvents = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
 function unlockAudio() {
-    audioContext.resume().then(() => {
-        if (audioContext.state === 'running') {
-            unlockEvents.forEach(ev => window.removeEventListener(ev, unlockAudio));
-        }
-    });
-    const b = audioContext.createBuffer(1, 1, 22050);
-    const s = audioContext.createBufferSource();
-    s.buffer = b;
-    s.connect(audioContext.destination);
-    s.start(0);
+    if (navigator.audioSession) {
+        try { navigator.audioSession.type = 'playback'; } catch (e) {}
+    } else if (IS_IOS && !silentEl) {
+        // iOS antigo: tocar um <audio> mudo faz o Web Audio ignorar o botão de silencioso
+        silentEl = new Audio(makeSilentWavUrl());
+        silentEl.loop = true;
+        silentEl.play().catch(() => {});
+    }
+    if (audioContext.state !== 'running') {
+        audioContext.resume();
+        const b = audioContext.createBuffer(1, 1, 22050);
+        const s = audioContext.createBufferSource();
+        s.buffer = b;
+        s.connect(audioContext.destination);
+        s.start(0);
+    }
 }
 unlockEvents.forEach(ev => window.addEventListener(ev, unlockAudio, { passive: true }));
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && audioContext.state !== 'running') audioContext.resume();
+});
 
 const NOTE_INDEX = { 'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 };
 function noteToMidi(note) {
@@ -191,7 +237,55 @@ function noteToMidi(note) {
 const voices = [];          // vozes ativas (inclui as que estão apenas "apagando")
 const heldCount = {};       // quantas vozes seguradas por nota (para o destaque da tecla)
 
+// ---- Modo mp3 (celular) ------------------------------------------------
+const bufferCache = {};   // nota -> AudioBuffer decodificado
+
+function decodeAudio(arrayBuffer) {
+    // funciona com a versão antiga (callback) e a nova (Promise) do decodeAudioData
+    return new Promise((resolve, reject) => {
+        const p = audioContext.decodeAudioData(arrayBuffer, resolve, reject);
+        if (p && p.catch) p.catch(reject);
+    });
+}
+
+async function preloadAudioBuffers() {
+    await Promise.all(notes.map(async (note) => {
+        const actualNote = altNames[note] || note;
+        try {
+            const response = await fetch(`sound/${actualNote}.mp3`);
+            bufferCache[note] = await decodeAudio(await response.arrayBuffer());
+        } catch (e) {
+            console.error(`Falha ao carregar o áudio da nota ${note}`, e);
+        }
+    }));
+    document.getElementById('piano-container').style.display = 'flex';
+    document.getElementById('pianoMessage').style.display = 'none';
+}
+
+function createSampleVoice(note) {
+    const voice = { note, pos: 0, out: null, oscs: [], released: false, off: false, entry: null, timer: null, sample: true };
+    const buffer = bufferCache[note];
+    if (!buffer) return voice;   // ainda carregando: fica em silêncio
+
+    const out = audioContext.createGain();
+    out.connect(masterGain);
+    const src = audioContext.createBufferSource();
+    src.buffer = buffer;
+    src.connect(out);
+    voice.out = out;
+    voice.oscs = [src];
+    src.onended = () => {
+        try { out.disconnect(); } catch (e) {}
+        const i = voices.indexOf(voice);
+        if (i >= 0) voices.splice(i, 1);
+    };
+    src.start(0);
+    voices.push(voice);
+    return voice;
+}
+
 function createVoice(note, velocity) {
+    if (USE_SAMPLES) return createSampleVoice(note);
     const ctx = audioContext;
 
     // Rouba a voz mais antiga se passar do limite
@@ -218,7 +312,7 @@ function createVoice(note, velocity) {
     filter.connect(out);
 
     // Parciais
-    const nMax = Math.round(14 - pos * 10);                           // 14 nos graves ... 4 nos agudos
+    const nMax = Math.max(3, Math.round((10 - pos * 7) * (IS_MOBILE ? 0.65 : 1)));                            // 10 nos graves ... 3 nos agudos
     const tauSlow0 = PIANO.decayLow * Math.pow(PIANO.decayHigh / PIANO.decayLow, pos);
     const rolloff = 0.9 + (1 - velocity) * 0.9;                       // toque suave = menos harmônicos
     const partials = [];
@@ -236,7 +330,7 @@ function createVoice(note, velocity) {
 
     const oscs = [];
     partials.forEach(({ n, f, a }) => {
-        const strings = n <= 3 ? 2 : 1;
+        const strings = n <= 2 ? 2 : 1;
         const peak = (a / norm) * PIANO.level * Math.pow(velocity, 1.2) / strings;
         const tauSlow = tauSlow0 / (1 + 0.45 * (n - 1));              // agudos somem mais rápido
         const tauFast = Math.min(0.3, tauSlow * 0.15);
@@ -244,9 +338,9 @@ function createVoice(note, velocity) {
 
         const g = ctx.createGain();
         g.gain.setValueAtTime(0, t0);
-        g.gain.linearRampToValueAtTime(peak, t0 + 0.003);
-        g.gain.setTargetAtTime(peak * 0.4, t0 + 0.003, tauFast);                  // queda rápida inicial
-        g.gain.setTargetAtTime(0, t0 + 0.003 + knee, tauSlow);                    // cauda longa
+        g.gain.linearRampToValueAtTime(peak, t0 + 0.008);
+        g.gain.setTargetAtTime(peak * 0.4, t0 + 0.008, tauFast);                  // queda rápida inicial
+        g.gain.setTargetAtTime(0, t0 + 0.008 + knee, tauSlow);                    // cauda longa
         g.connect(filter);
 
         for (let s = 0; s < strings; s++) {
@@ -265,11 +359,13 @@ function createVoice(note, velocity) {
     ns.buffer = noiseBuffer;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = Math.min(6000, 600 + f0 * 3);
+    bp.frequency.value = Math.min(2500, 500 + f0 * 2);
     bp.Q.value = 0.7;
     const ng = ctx.createGain();
-    ng.gain.setValueAtTime(PIANO.hammerNoise * velocity, t0);
-    ng.gain.setTargetAtTime(0, t0, 0.012);
+    const noiseAmp = PIANO.hammerNoise * velocity * (1 - 0.8 * pos);
+    ng.gain.setValueAtTime(0, t0);
+    ng.gain.linearRampToValueAtTime(noiseAmp, t0 + 0.003);
+    ng.gain.setTargetAtTime(0, t0 + 0.003, 0.012);
     ns.connect(bp);
     bp.connect(ng);
     ng.connect(out);
@@ -290,11 +386,19 @@ function createVoice(note, velocity) {
 function releaseVoice(voice, fast = false) {
     if (voice.released) return;
     voice.released = true;
+    if (voice.sample) {            // mp3: segue tocando até o fim; só corta rápido se for roubada
+        if (fast && voice.out) {
+            const t = audioContext.currentTime;
+            voice.out.gain.setTargetAtTime(0, t, 0.03);
+            try { voice.oscs[0].stop(t + 0.25); } catch (e) {}
+        }
+        return;
+    }
     clearTimeout(voice.timer);
     const now = audioContext.currentTime;
-    const tau = fast ? 0.02 : 0.05 + (1 - voice.pos) * 0.12;           // abafador: grave solta mais devagar
+    const tau = fast ? 0.03 : 0.06 + (1 - voice.pos) * 0.12;           // abafador: grave solta mais devagar
     voice.out.gain.setTargetAtTime(0, now, tau);
-    const stopAt = now + tau * 7 + 0.05;
+    const stopAt = now + tau * 10 + 0.05;
     voice.oscs.forEach(o => { try { o.stop(stopAt); } catch (e) {} });
 }
 
@@ -348,8 +452,15 @@ function playNoteAudio(note, durationMs = 1200) {
 }
 
 window.addEventListener('load', () => {
-    document.getElementById('piano-container').style.display = 'flex';
-    document.getElementById('pianoMessage').style.display = 'none';
+    if (USE_SAMPLES) {
+        // mostra "carregando" até decodificar os mp3
+        document.getElementById('piano-container').style.display = 'none';
+        document.getElementById('pianoMessage').style.display = 'block';
+        preloadAudioBuffers();
+    } else {
+        document.getElementById('piano-container').style.display = 'flex';
+        document.getElementById('pianoMessage').style.display = 'none';
+    }
 });
 
 let recording = [];
@@ -534,6 +645,9 @@ function createKey(note, isBlack) {
 
     key.setAttribute('data-note', note);
     key.style.touchAction = 'none';   // permite multitoque (acordes) sem rolar a página
+    key.style.userSelect = 'none';
+    key.style.webkitUserSelect = 'none';
+    key.style.webkitTouchCallout = 'none';
 
     let voice = null;
     const release = () => {
