@@ -103,66 +103,253 @@ function stopPlayback() {
     document.getElementById('stop-playback-btn').disabled = true;
 }
 
-let audioContext = new (window.AudioContext || window.webkitAudioContext)();
-let bufferCache = {};  // Cache dos buffers de áudio
-let gainNode = audioContext.createGain();  // Controle de volume
-gainNode.connect(audioContext.destination);  // Conectar ao destino de áudio
-let isAudioLoaded = false;
+// =====================================================================
+//  MOTOR DE SÍNTESE DE PIANO (Web Audio API) — sem arquivos de áudio
+//  Síntese aditiva com: parciais levemente inarmônicos (como cordas reais),
+//  2 cordas desafinadas nos primeiros parciais (batimento/"chorus" natural),
+//  decaimento em dois estágios, ruído do martelo, filtro que escurece com o
+//  tempo, compressor e uma reverberação leve de sala.
+// =====================================================================
+let audioContext = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
 
-async function preloadAudioBuffers() {
-    const loadPromises = notes.map(async (note) => {
-        const actualNote = altNames[note] || note;
-        const audioBuffer = await fetchAudioBuffer(`sound/${actualNote}.mp3`);
-        bufferCache[note] = audioBuffer;
+// Parâmetros para ajustar o timbre de ouvido
+const PIANO = {
+    level: 0.22,        // volume geral de cada nota
+    decayLow: 5.0,      // constante de decaimento (s) das notas graves
+    decayHigh: 0.9,     // constante de decaimento (s) das notas agudas
+    brightness: 1.0,    // brilho (multiplica a frequência de corte do filtro)
+    hammerNoise: 0.07,  // intensidade do "toc" do martelo
+    reverb: 0.18,       // quantidade de reverb (0 = seco)
+    maxVoices: 40       // limite de notas simultâneas
+};
+
+// Cadeia de saída: vozes -> masterGain -> compressor -> saída (+ reverb)
+const masterGain = audioContext.createGain();
+const compressor = audioContext.createDynamicsCompressor();
+compressor.threshold.value = -16;
+compressor.knee.value = 24;
+compressor.ratio.value = 4;
+compressor.attack.value = 0.003;
+compressor.release.value = 0.25;
+masterGain.connect(compressor);
+compressor.connect(audioContext.destination);
+
+function makeImpulseResponse(seconds) {
+    const rate = audioContext.sampleRate;
+    const len = Math.floor(rate * seconds);
+    const ir = audioContext.createBuffer(2, len, rate);
+    for (let c = 0; c < 2; c++) {
+        const d = ir.getChannelData(c);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+            const env = Math.pow(1 - i / len, 3);
+            lp += ((Math.random() * 2 - 1) - lp) * 0.35; // escurece as altas frequências
+            d[i] = lp * env;
+        }
+    }
+    return ir;
+}
+const reverb = audioContext.createConvolver();
+const reverbGain = audioContext.createGain();
+reverb.buffer = makeImpulseResponse(1.8);
+reverbGain.gain.value = PIANO.reverb;
+compressor.connect(reverb);
+reverb.connect(reverbGain);
+reverbGain.connect(audioContext.destination);
+
+// Ruído usado no ataque do martelo
+const noiseBuffer = (() => {
+    const len = Math.floor(audioContext.sampleRate * 0.6);
+    const buf = audioContext.createBuffer(1, len, audioContext.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+})();
+
+// Navegadores (principalmente iOS/Safari) só liberam o áudio após um gesto do usuário
+const unlockEvents = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+function unlockAudio() {
+    audioContext.resume().then(() => {
+        if (audioContext.state === 'running') {
+            unlockEvents.forEach(ev => window.removeEventListener(ev, unlockAudio));
+        }
+    });
+    const b = audioContext.createBuffer(1, 1, 22050);
+    const s = audioContext.createBufferSource();
+    s.buffer = b;
+    s.connect(audioContext.destination);
+    s.start(0);
+}
+unlockEvents.forEach(ev => window.addEventListener(ev, unlockAudio, { passive: true }));
+
+const NOTE_INDEX = { 'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 };
+function noteToMidi(note) {
+    const m = note.match(/^([A-G]#?)(\d)$/);
+    return (parseInt(m[2], 10) + 1) * 12 + NOTE_INDEX[m[1]];   // C4 = 60
+}
+
+const voices = [];          // vozes ativas (inclui as que estão apenas "apagando")
+const heldCount = {};       // quantas vozes seguradas por nota (para o destaque da tecla)
+
+function createVoice(note, velocity) {
+    const ctx = audioContext;
+
+    // Rouba a voz mais antiga se passar do limite
+    const live = voices.filter(v => !v.released);
+    if (live.length >= PIANO.maxVoices) releaseVoice(live[0], true);
+
+    const t0 = ctx.currentTime + 0.003;
+    const midi = noteToMidi(note);
+    const f0 = 440 * Math.pow(2, (midi - 69) / 12);
+    const pos = Math.min(1, Math.max(0, (midi - 36) / 60));          // 0 = grave (C2) ... 1 = agudo (C7)
+    const B = Math.min(0.02, 1e-4 * Math.pow(2, (midi - 40) / 10));   // inarmonicidade da corda
+
+    const out = ctx.createGain();
+    out.connect(masterGain);
+
+    // Filtro passa-baixas: nota brilhante no ataque que vai escurecendo
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 0.4;
+    const cutStart = Math.min(18000, (1500 + f0 * (4 + velocity * 10)) * PIANO.brightness);
+    const cutEnd = Math.min(cutStart, Math.max(1200, f0 * 3));
+    filter.frequency.setValueAtTime(cutStart, t0);
+    filter.frequency.setTargetAtTime(cutEnd, t0 + 0.02, 1.4);
+    filter.connect(out);
+
+    // Parciais
+    const nMax = Math.round(14 - pos * 10);                           // 14 nos graves ... 4 nos agudos
+    const tauSlow0 = PIANO.decayLow * Math.pow(PIANO.decayHigh / PIANO.decayLow, pos);
+    const rolloff = 0.9 + (1 - velocity) * 0.9;                       // toque suave = menos harmônicos
+    const partials = [];
+    let norm = 0;
+    for (let n = 1; n <= nMax; n++) {
+        const f = n * f0 * Math.sqrt(1 + B * n * n);
+        if (f > 16000 || f > ctx.sampleRate * 0.45) break;
+        // martelo bate a ~13% da corda: alguns harmônicos ficam mais fracos
+        let a = Math.pow(n, -rolloff) * (0.25 + 0.75 * Math.abs(Math.sin(Math.PI * n * 0.13)));
+        if (n === 1) a *= 0.55 + 0.45 * Math.min(1, pos / 0.35);      // fundamental fraca nos graves
+        partials.push({ n, f, a });
+        norm += a * a;
+    }
+    norm = Math.sqrt(norm) || 1;
+
+    const oscs = [];
+    partials.forEach(({ n, f, a }) => {
+        const strings = n <= 3 ? 2 : 1;
+        const peak = (a / norm) * PIANO.level * Math.pow(velocity, 1.2) / strings;
+        const tauSlow = tauSlow0 / (1 + 0.45 * (n - 1));              // agudos somem mais rápido
+        const tauFast = Math.min(0.3, tauSlow * 0.15);
+        const knee = tauFast * 2.5;
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + 0.003);
+        g.gain.setTargetAtTime(peak * 0.4, t0 + 0.003, tauFast);                  // queda rápida inicial
+        g.gain.setTargetAtTime(0, t0 + 0.003 + knee, tauSlow);                    // cauda longa
+        g.connect(filter);
+
+        for (let s = 0; s < strings; s++) {
+            const osc = ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.value = f;
+            if (strings === 2) osc.detune.value = (s === 0 ? -1 : 1) * (0.5 + Math.random() * 0.7); // cents
+            osc.connect(g);
+            osc.start(t0);
+            oscs.push(osc);
+        }
     });
 
-    // Espera até que todas as promessas de carregamento sejam resolvidas
-    await Promise.all(loadPromises);
-    isAudioLoaded = true;  // Sinaliza que o carregamento foi concluído
-    document.getElementById('piano-container').style.display = 'flex';
-    document.getElementById('pianoMessage').style.display = 'none';
+    // Ruído do martelo
+    const ns = ctx.createBufferSource();
+    ns.buffer = noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = Math.min(6000, 600 + f0 * 3);
+    bp.Q.value = 0.7;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(PIANO.hammerNoise * velocity, t0);
+    ng.gain.setTargetAtTime(0, t0, 0.012);
+    ns.connect(bp);
+    bp.connect(ng);
+    ng.connect(out);
+    ns.start(t0, Math.random() * 0.4);
+    ns.stop(t0 + 0.1);
+
+    const voice = { note, pos, out, oscs, released: false, off: false, entry: null, timer: null };
+    oscs[0].onended = () => {
+        try { out.disconnect(); } catch (e) {}
+        const i = voices.indexOf(voice);
+        if (i >= 0) voices.splice(i, 1);
+    };
+    voice.timer = setTimeout(() => releaseVoice(voice), 30000);       // segurança
+    voices.push(voice);
+    return voice;
 }
 
-async function fetchAudioBuffer(url) {
-    const response = await fetch(url);
-    const arrayBuffer = await response.arrayBuffer();
-    return await audioContext.decodeAudioData(arrayBuffer);
+function releaseVoice(voice, fast = false) {
+    if (voice.released) return;
+    voice.released = true;
+    clearTimeout(voice.timer);
+    const now = audioContext.currentTime;
+    const tau = fast ? 0.02 : 0.05 + (1 - voice.pos) * 0.12;           // abafador: grave solta mais devagar
+    voice.out.gain.setTargetAtTime(0, now, tau);
+    const stopAt = now + tau * 7 + 0.05;
+    voice.oscs.forEach(o => { try { o.stop(stopAt); } catch (e) {} });
 }
 
-function playNoteAudio(note) {
-    if (!isAudioLoaded) return;  // Se o áudio não foi carregado, ignora o toque
+// ---- API usada pelo resto do app ------------------------------------
 
-    const audioBuffer = bufferCache[note];
-    if (!audioBuffer) {
-        console.error(`Áudio para a nota ${note} não encontrado.`);
-        return;
-    }
+// Começa a nota (fica soando enquanto a tecla estiver pressionada)
+function noteOn(note, velocity = 0.8) {
+    if (audioContext.state !== 'running') audioContext.resume();
 
-    // Configura volume com controle da UI
     const volumeControl = document.getElementById('volume-control');
-    gainNode.gain.value = parseFloat(volumeControl.value);
+    const vol = parseFloat(volumeControl.value);
+    masterGain.gain.setTargetAtTime(isNaN(vol) ? 1 : vol, audioContext.currentTime, 0.01);
 
-    // Criar e tocar a fonte de áudio
-    const source = audioContext.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(gainNode);
-    source.start(0);
+    // leve humanização da dinâmica
+    const v = Math.min(1, Math.max(0.2, velocity * (0.95 + Math.random() * 0.1)));
+    const voice = createVoice(note, v);
 
-    // Exibe a última nota tocada
     document.getElementById('last-note').innerHTML = note;
-
-    highlightKey(note);  // Destaca a tecla
+    heldCount[note] = (heldCount[note] || 0) + 1;
+    const key = document.querySelector(`.key[data-note="${note}"]`);
+    if (key) key.classList.add('pressed');
 
     if (isRecording) {
-        const timeElapsed = Date.now() - startTime;
-        recording.push({ note: note, time: timeElapsed });
+        voice.entry = { note: note, time: Date.now() - startTime };
+        recording.push(voice.entry);
     }
+    return voice;
+}
+
+// Solta a nota (o abafador cai)
+function noteOff(voice) {
+    if (!voice || voice.off) return;
+    voice.off = true;
+    releaseVoice(voice);
+
+    heldCount[voice.note] = Math.max(0, (heldCount[voice.note] || 1) - 1);
+    if (heldCount[voice.note] === 0) {
+        const key = document.querySelector(`.key[data-note="${voice.note}"]`);
+        if (key) key.classList.remove('pressed');
+    }
+    if (voice.entry) {
+        voice.entry.duration = Math.max(30, (Date.now() - startTime) - voice.entry.time);
+    }
+}
+
+// Toca uma nota por um tempo determinado (melodias, gravações)
+function playNoteAudio(note, durationMs = 1200) {
+    const voice = noteOn(note);
+    setTimeout(() => noteOff(voice), durationMs);
+    return voice;
 }
 
 window.addEventListener('load', () => {
-    preloadAudioBuffers();
-    document.getElementById('piano-container').style.display = 'none';
-    document.getElementById('pianoMessage').style.display = 'block';
+    document.getElementById('piano-container').style.display = 'flex';
+    document.getElementById('pianoMessage').style.display = 'none';
 });
 
 let recording = [];
@@ -236,7 +423,7 @@ function playRecording() {
         const timerId = setTimeout(() => {
             if (!isPlaying) return; // Interrompe se a reprodução foi parada
 
-            playNoteAudio(entry.note);
+            playNoteAudio(entry.note, entry.duration || 900);
 
             // Atualiza a barra de progresso
             const elapsedTime = entry.time;
@@ -346,41 +533,71 @@ function createKey(note, isBlack) {
     }
 
     key.setAttribute('data-note', note);
-    key.addEventListener('click', () => playNoteAudio(note));  // Reproduz a nota ao clicar
+    key.style.touchAction = 'none';   // permite multitoque (acordes) sem rolar a página
+
+    let voice = null;
+    const release = () => {
+        if (voice) { noteOff(voice); voice = null; }
+    };
+    key.addEventListener('pointerdown', (e) => {
+        if (key.disabled) return;
+        e.preventDefault();
+        release();
+        voice = noteOn(note, 0.8);
+    });
+    key.addEventListener('pointerup', release);
+    key.addEventListener('pointercancel', release);
+    key.addEventListener('pointerleave', release);
+    key.addEventListener('contextmenu', (e) => e.preventDefault());
+    // Ativação pelo teclado (Enter/Espaço com a tecla focada)
+    key.addEventListener('click', (e) => {
+        if (e.detail === 0) playNoteAudio(note, 600);
+    });
     return key;
 }
 
-const pressedKeys = new Set(); // Conjunto para rastrear as teclas pressionadas
+const heldByCode = {};  // tecla física (event.code) -> voz que está soando
+
+function isTypingTarget(el) {
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA') return true;
+    if (el.tagName === 'INPUT') {
+        return !['checkbox', 'radio', 'range', 'button', 'file'].includes(el.type);
+    }
+    return false;
+}
 
 window.addEventListener('keydown', (event) => {
-    const activeElement = document.activeElement;
-    let key = event.key.toLowerCase();  // Captura a tecla pressionada em minúsculas
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isTypingTarget(document.activeElement)) return;
+    if (heldByCode[event.code]) return;   // já está soando
 
-    // Adiciona Shift, Ctrl ou Alt como prefixo, se estiverem pressionados
-    if (event.shiftKey) {
-        key = 'shift+' + key;
-    }
-
-    // Se a tecla já estiver no conjunto, não executa a função novamente
-    if (pressedKeys.has(key)) {
-        return;
-    }
-    pressedKeys.add(key); // Marca a tecla como pressionada
-
-    // Verifica se há uma nota mapeada para essa tecla e se o foco não está em um campo de input ou textarea
-    const note = keyToNoteMap[key];
-    if (note && activeElement.tagName !== 'INPUT' && activeElement.tagName !== 'TEXTAREA') {
-        playNoteAudio(note);  // Toca a nota mapeada
-    }
-});
-
-// Libera a tecla ao soltar, permitindo que seja tocada novamente
-window.addEventListener('keyup', (event) => {
     let key = event.key.toLowerCase();
     if (event.shiftKey) {
         key = 'shift+' + key;
     }
-    pressedKeys.delete(key); // Remove a tecla do conjunto
+
+    const note = keyToNoteMap[key];
+    if (note) {
+        heldByCode[event.code] = noteOn(note);   // várias teclas = acorde
+    }
+});
+
+// Solta a nota ao soltar a tecla física (independe do Shift ter sido solto antes)
+window.addEventListener('keyup', (event) => {
+    const voice = heldByCode[event.code];
+    if (voice) {
+        noteOff(voice);
+        delete heldByCode[event.code];
+    }
+});
+
+// Evita notas "presas" se a janela perder o foco
+window.addEventListener('blur', () => {
+    Object.keys(heldByCode).forEach(code => {
+        noteOff(heldByCode[code]);
+        delete heldByCode[code];
+    });
 });
 
 const pianoContainer = document.getElementById('piano');
@@ -424,10 +641,11 @@ async function playMusic(melody, delay) {
         currentSpan.classList.add('highlight-melody');
 
         // Toca a nota ou acorde, se ainda estiver em execução
+        const hold = Math.max(delay * 1.2, 500);  // quanto tempo a nota é segurada
         if (Array.isArray(element)) {
-            playChordAudio(element);
+            playChordAudio(element, hold);
         } else {
-            playNoteAudio(element);
+            playNoteAudio(element, hold);
         }
         
         // Aguardar o tempo de delay antes de tocar a próxima nota/acorde
@@ -657,20 +875,9 @@ function updateMelodyList() {
     });
 }
 
-function playChordAudio(chord) {
-    const promises = chord.map(note => {
-        const actualNote = altNames[note] || note;
-        highlightKey(note);
-        const audio = new Audio(`sound/${actualNote}.mp3`);
-        audio.volume = document.getElementById('volume-control').value;  // Ajusta o volume de cada nota
-        document.getElementById('last-note').innerHTML = note;
-        return audio.play();  // Toca cada nota e retorna a promessa
-    });
-
-    // Garantir que todas as notas do acorde sejam tocadas ao mesmo tempo
-    Promise.all(promises)
-        .then(() => console.log('Acorde tocado com sucesso!'))
-        .catch(error => console.error('Erro ao tocar acorde:', error));
+function playChordAudio(chord, durationMs = 1500) {
+    // Todas as notas começam no mesmo instante (síntese local, sem arquivos)
+    chord.forEach(note => playNoteAudio(note, durationMs));
 }
 
 document.getElementById('play-music').onclick = () => {
