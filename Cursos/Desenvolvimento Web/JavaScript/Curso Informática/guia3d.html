@@ -3333,11 +3333,11 @@ C.position.set(0,6.5,11);requestAnimationFrame(tick);
  <p>Resta o caso do <b>vão estreito</b>: duas árvores mais próximas do que a largura dos pneus (2,4). A lataria entra, os pneus travam, e as duas árvores empurram o carro em sentidos quase opostos, de modo que cada correção joga o carro contra a outra. Corrigir poucas vezes deixa uma sobra de penetração, o motor recomeça a acelerar e o carro treme em ciclos. A saída tem duas partes: corrigir em <b>várias passadas</b> até a penetração sumir e, se mesmo assim sobrar, declarar o carro <b>entalado</b>. Aí ele volta à última posição livre (<code>valido</code>), a velocidade e o giro zeram, e a tela fica parada até você dar ré ou sair por onde entrou. O giro também só vale quando o carro encosta em <b>uma</b> árvore: entalado, ele não pode girar solto.</p>
  <div class="note"><b>Controles:</b> clique no preview. <b>↑</b> ou <b>W</b> aceleram, <b>↓</b> ou <b>S</b> freiam (e dão ré), <b>←/→</b> ou <b>A/D</b> viram, <b>Z</b> (ou <b>X</b>) é o freio de mão: segure numa curva para derrapar e solte para recuperar a aderência. <b>R</b> volta ao grid (o melhor tempo é mantido). As marcas de pneu no asfalto seguem o caminho real das rodas. Bata numa árvore de frente, de quina e com um pneu só, e compare.</div>
  <div class="note tip"><b>Desafios:</b> (1) mude <code>GRIP</code> e <code>GRIP_FM</code> para criar um carro de gelo ou um carro grudado no chão; (2) adicione um turbo na tecla <b>C</b> que multiplica <code>ACEL</code> por 1 s; (3) crie um fantasma que repete a melhor volta (guarde <code>pos</code> a cada quadro); (4) desenhe outra pista trocando só a lista <code>PONTOS</code>; (5) faça a batida <b>custar velocidade</b> e mostre um clarão na tela; (6) troque o círculo do tronco por <code>R_TRONCO = 0.8</code> e veja o que muda; (7) deixe as árvores <b>tombarem</b> acima de certa velocidade.</div>`,
- code:`camera.near = 0.5;
-camera.far = 400;
+ code:`camera.near = 1;
+camera.far = 260;
 camera.updateProjectionMatrix();
 scene.background = new THREE.Color(0x8ecbff);
-scene.fog = new THREE.Fog(0x8ecbff, 100, 380);
+scene.fog = new THREE.Fog(0x8ecbff, 60, 230);   // fecha ANTES do far: o que está longe some por completo
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3b5d3a, 1.25));
 const sol = new THREE.DirectionalLight(0xffffff, 0.9);
 sol.position.set(60, 100, 40);
@@ -3386,7 +3386,7 @@ faixa(LARG / 2, LARG / 2 + 1.4, zebra, 0);                           // zebras
 faixa(-LARG / 2 - 1.4, -LARG / 2, zebra, 0);
 faixa(-0.15, 0.15, (i) => ((i >> 1) % 2 ? 0xfacc15 : 0x3b4252), 0.04); // tracejado central
 
-const chao = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshBasicMaterial({ color: 0x2f7d3a }));
+const chao = new THREE.Mesh(new THREE.PlaneGeometry(700, 700, 24, 24), new THREE.MeshBasicMaterial({ color: 0x2f7d3a }));
 chao.rotation.x = -Math.PI / 2;
 chao.position.y = -0.05;
 scene.add(chao);
@@ -3656,6 +3656,8 @@ renderer.setAnimationLoop(() => {
 
   // ---- visual: carro, câmera que segue com atraso e campo de visão que abre com a velocidade
   carro.position.copy(pos);
+  chao.position.x = pos.x;   // o chão anda com o carro: nunca chega à borda
+  chao.position.z = pos.z;
   carro.rotation.y = ang;
   camera.position.lerp(new THREE.Vector3(pos.x - cx * 11, 5.5, pos.z - cz * 11), 1 - Math.exp(-dt * 8));
   camera.lookAt(pos.x + cx * 5, 1, pos.z + cz * 5);
