@@ -337,6 +337,12 @@
             select { width: 100%; }
             #waveItem { flex-direction: column; }
         }
+
+        @media (max-width: 350px) {
+            .speed-control {
+                display: block;
+            }
+        }
     </style>
 </head>
 <body>
@@ -1268,11 +1274,11 @@
                 <strong>Propriedade:</strong> Zoom infinito revela detalhes cada vez mais complexos
             </div>
 
-            <div style="display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; margin: 20px 0;">
-                <div style="flex: 1; min-width: 300px;">
+            <div style="display: flex; flex-direction: column; gap: 40px; align-items: center; margin: 20px 0;">
+                <div style="width: 100%; max-width: 780px;">
                     <h3 style="text-align: center; color: #273E74; margin-bottom: 15px;">Mandelbrot Set</h3>
                     <div class="canvas-container">
-                        <canvas id="mandelbrotCanvas" width="500" height="500"></canvas>
+                        <canvas id="mandelbrotCanvas" width="700" height="500" style="width: 100%; max-width: 700px; height: auto; aspect-ratio: 7 / 5; cursor: crosshair;"></canvas>
                     </div>
                     <div class="controls">
                         <button onclick="drawMandelbrot()" id="mandelbrotDraw">Desenhar</button>
@@ -1299,10 +1305,10 @@
                     </p>
                 </div>
 
-                <div style="flex: 1; min-width: 300px;">
+                <div style="width: 100%; max-width: 780px;">
                     <h3 style="text-align: center; color: #273E74; margin-bottom: 15px;">Julia Set</h3>
                     <div class="canvas-container">
-                        <canvas id="juliaCanvas" width="500" height="500"></canvas>
+                        <canvas id="juliaCanvas" width="700" height="500" style="width: 100%; max-width: 700px; height: auto; aspect-ratio: 7 / 5; cursor: crosshair;"></canvas>
                     </div>
                     <div class="controls">
                         <button onclick="drawJulia()" id="juliaDraw">Desenhar</button>
@@ -5306,16 +5312,29 @@
         const juliaCanvas = document.getElementById('juliaCanvas');
         const juliaCtx = juliaCanvas.getContext('2d');
 
-        let mandelbrotBounds = { xMin: -2.5, xMax: 1.0, yMin: -1.25, yMax: 1.25 };
+        // Os canvases são 700x500 (proporção 1.4). Os limites do plano complexo
+        // seguem a mesma proporção, então cada pixel cobre a mesma distância em
+        // x e em y: sem distorção.
+        const FRACTAL_ASPECT = mandelbrotCanvas.width / mandelbrotCanvas.height;
+
+        function makeBounds(centerX, centerY, height) {
+            const width = height * FRACTAL_ASPECT;
+            return {
+                xMin: centerX - width / 2,
+                xMax: centerX + width / 2,
+                yMin: centerY - height / 2,
+                yMax: centerY + height / 2
+            };
+        }
+
+        const defaultMandelbrotBounds = () => makeBounds(-0.75, 0, 2.5);
+        const defaultJuliaBounds = () => makeBounds(0, 0, 3);
+
+        let mandelbrotBounds = defaultMandelbrotBounds();
         let mandelbrotZoomLevel = 1;
         let juliaC = { real: -0.7, imag: 0.27 };
 
-        let juliaBounds = {
-            xMin: -1.5,
-            xMax:  1.5,
-            yMin: -1.5,
-            yMax:  1.5
-        };
+        let juliaBounds = defaultJuliaBounds();
 
         let juliaZoomLevel = 1;
         let juliaRendering = false;
@@ -5421,8 +5440,8 @@
 
             for (let py = 0; py < height; py++) {
                 for (let px = 0; px < width; px++) {
-                    const x0 = xMin + (px / width) * (xMax - xMin);
-                    const y0 = yMin + (py / height) * (yMax - yMin);
+                    const x0 = xMin + ((px + 0.5) / width) * (xMax - xMin);
+                    const y0 = yMin + ((py + 0.5) / height) * (yMax - yMin);
 
                     let x = 0, y = 0;
                     let iteration = 0;
@@ -5498,7 +5517,7 @@
         });
 
         function resetMandelbrot() {
-            mandelbrotBounds = { xMin: -2.5, xMax: 1.0, yMin: -1.25, yMax: 1.25 };
+            mandelbrotBounds = defaultMandelbrotBounds();
             mandelbrotZoomLevel = 1;
             document.getElementById('mandelbrotZoom').textContent = '1x';
             drawMandelbrot();
@@ -5536,8 +5555,8 @@
 
             for (let py = 0; py < height; py++) {
                 for (let px = 0; px < width; px++) {
-                    let x = xMin + (px / width) * (xMax - xMin);
-                    let y = yMin + (py / height) * (yMax - yMin);
+                    let x = xMin + ((px + 0.5) / width) * (xMax - xMin);
+                    let y = yMin + ((py + 0.5) / height) * (yMax - yMin);
 
                     let iteration = 0;
 
@@ -5632,12 +5651,7 @@
         }
 
         function resetJulia() {
-            juliaBounds = {
-                xMin: -1.5,
-                xMax:  1.5,
-                yMin: -1.5,
-                yMax:  1.5
-            };
+            juliaBounds = defaultJuliaBounds();
 
             juliaZoomLevel = 1;
             document.getElementById('juliaZoom').textContent = '1x';
