@@ -3323,13 +3323,15 @@ function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/
 C.position.set(0,6.5,11);requestAnimationFrame(tick);
 `},
 {t:"Corrida",
- lead:"Carro com aceleração e derrapagem, pista em curva, checkpoints e volta cronometrada.",
+ lead:"Carro com aceleração e derrapagem, pista em curva, checkpoints, volta cronometrada e colisão com as árvores.",
  txt:`<p>O segredo da derrapagem é separar duas ideias que no dia a dia parecem uma só: <b>para onde o carro aponta</b> (<code>ang</code>) e <b>para onde ele se move</b> (<code>vel</code>, a velocidade no mundo). A cada quadro decompomos <code>vel</code> em duas partes em relação ao carro: <code>vF</code> (para frente) e <code>vS</code> (de lado), com produtos escalares entre <code>vel</code> e a direção do bico e da direita do carro.</p>
  <p>Cada parte recebe a sua física. O <b>motor</b> soma a <code>vF</code>; o <b>arrasto</b> subtrai uma fração proporcional à velocidade (por isso existe uma velocidade máxima, <code>ACEL / ARRASTO</code>, sem nenhum <code>if</code>); e os <b>pneus</b> apagam uma parte de <code>vS</code> a cada quadro, controlada por <code>GRIP</code>. Com grip alto o carro anda nos trilhos. Com o <b>freio de mão</b> o grip cai quase a zero: o volante continua girando o bico, mas a velocidade segue indo para o lado antigo. Isso é a derrapagem! A ordem importa: movemos o carro primeiro e <b>só depois</b> giramos o bico.</p>
  <p>A <b>pista</b> é uma <code>CatmullRomCurve3</code> fechada que passa pelos pontos de <code>PONTOS</code>. <code>getSpacedPoints</code> devolve amostras igualmente espaçadas e, para cada uma, calculamos a tangente e a normal (a tangente girada 90°) para montar o asfalto e as zebras como uma fita de quadriláteros. Saber se o carro está na pista é só medir a distância até a amostra mais próxima: passou da metade da largura, o arrasto sobe e o carro vira um trator na grama.</p>
  <p>Para a <b>volta cronometrada</b>, quatro portais ficam em amostras da pista e precisam ser cruzados <b>em ordem</b> (<code>prox</code>). A volta só conta quando o carro passa pelos três checkpoints e volta a cruzar a linha de largada, então cortar caminho ou voltar de ré não vale. O cronômetro apenas soma <code>dt</code> a cada quadro, a partir da primeira vez que você acelera.</p>
- <div class="note"><b>Controles:</b> clique no preview. <b>↑</b> ou <b>W</b> aceleram, <b>↓</b> ou <b>S</b> freiam (e dão ré), <b>←/→</b> ou <b>A/D</b> viram, <b>Z</b> (ou <b>X</b>) é o freio de mão: segure numa curva para derrapar e solte para recuperar a aderência. <b>R</b> volta ao grid (o melhor tempo é mantido). As marcas de pneu no asfalto seguem o caminho real das rodas.</div>
- <div class="note tip"><b>Desafios:</b> (1) mude <code>GRIP</code> e <code>GRIP_FM</code> para criar um carro de gelo ou um carro grudado no chão; (2) adicione um turbo na tecla <b>C</b> que multiplica <code>ACEL</code> por 1 s; (3) crie um fantasma que repete a melhor volta (guarde <code>pos</code> a cada quadro); (4) desenhe outra pista trocando só a lista <code>PONTOS</code>.</div>`,
+ <p>As <b>árvores</b> são sólidas. Só o <b>tronco</b> conta (um círculo de raio <code>R_TRONCO</code>): a copa começa em <code>y = 2</code>, acima do teto do carro. O carro, por sua vez, não é um círculo: é um conjunto de <b>retângulos no chão</b> (<code>PARTES</code>), a carroceria e os <b>quatro pneus</b>, que ficam para fora da lataria e por isso são os primeiros a encostar. Para testar círculo contra retângulo girado, levamos o tronco para o <b>sistema do carro</b> (dois produtos escalares com a frente e a direita), onde o retângulo fica alinhado aos eixos. Aí basta achar o ponto do retângulo mais perto do tronco com <code>clamp</code>: se a distância for menor que o raio, há batida, e a <b>normal</b> é a direção entre os dois.</p>
+ <p>A resposta tem quatro regras, e elas é que evitam o <b>tremor</b> ao acelerar contra a árvore: (1) <b>tirar o carro de dentro</b> pela profundidade exata, nem um milímetro a mais, para não sobrar folga que o motor feche e reabra a cada quadro; (2) cancelar <b>só a parte da velocidade que vai contra o tronco</b> (a lateral continua, então o carro escorrega em volta da árvore); (3) <b>quase nenhum quique</b> em batidas leves, pois um quique pequeno é justamente o que vira vibração; (4) em cada árvore vale só a <b>peça mais enterrada</b>, e uma passada curta repete o teste para o caso de duas árvores juntas. Uma batida fora do centro também dá um <b>giro</b> (<code>giro</code>), que o atrito amortece e que empurra o carro para fora da árvore. De frente, no centro, o giro é zero e o carro simplesmente para.</p>
+ <div class="note"><b>Controles:</b> clique no preview. <b>↑</b> ou <b>W</b> aceleram, <b>↓</b> ou <b>S</b> freiam (e dão ré), <b>←/→</b> ou <b>A/D</b> viram, <b>Z</b> (ou <b>X</b>) é o freio de mão: segure numa curva para derrapar e solte para recuperar a aderência. <b>R</b> volta ao grid (o melhor tempo é mantido). As marcas de pneu no asfalto seguem o caminho real das rodas. Bata numa árvore de frente, de quina e com um pneu só, e compare.</div>
+ <div class="note tip"><b>Desafios:</b> (1) mude <code>GRIP</code> e <code>GRIP_FM</code> para criar um carro de gelo ou um carro grudado no chão; (2) adicione um turbo na tecla <b>C</b> que multiplica <code>ACEL</code> por 1 s; (3) crie um fantasma que repete a melhor volta (guarde <code>pos</code> a cada quadro); (4) desenhe outra pista trocando só a lista <code>PONTOS</code>; (5) faça a batida <b>custar velocidade</b> e mostre um clarão na tela; (6) troque o círculo do tronco por <code>R_TRONCO = 0.8</code> e veja o que muda; (7) deixe as árvores <b>tombarem</b> acima de certa velocidade.</div>`,
  code:`camera.near = 0.5;
 camera.far = 400;
 camera.updateProjectionMatrix();
@@ -3399,6 +3401,7 @@ function maisProximo(x, z) {
 }
 
 // árvores só fora da pista (dão a sensação de velocidade)
+const ARVORES = [];  // posições [x, z] dos troncos, para a colisão
 const tronco = new THREE.CylinderGeometry(0.3, 0.4, 2, 6), copa = new THREE.ConeGeometry(1.8, 5, 8);
 const mTronco = new THREE.MeshStandardMaterial({ color: 0x6b4423 }), mCopa = new THREE.MeshStandardMaterial({ color: 0x15803d });
 for (let k = 0; k < 140; k++) {
@@ -3408,6 +3411,7 @@ for (let k = 0; k < 140; k++) {
   t.position.set(x, 1, z);
   c.position.set(x, 4.5, z);
   scene.add(t, c);
+  ARVORES.push([x, z]);
 }
 
 // ---- checkpoints: portais em amostras da pista (o 0 é a linha de largada)
@@ -3475,13 +3479,85 @@ const tecla = (...cs) => cs.some((c) => teclas[c]);
 const pos = new THREE.Vector3(), vel = new THREE.Vector3();  // vel é a velocidade no MUNDO (não a do carro)
 let ang = 0, volante = 0;                                     // para onde o carro aponta; posição do volante (-1 a 1)
 let volta = 1, prox = 1, tempo = 0, ultima = 0, melhor = 0, rodando = false, frame = 0;
+let giro = 0, aviso = 0;                                      // giro causado por batidas (rad/s); tempo do aviso "BATEU!"
+
+// ---- colisão com as árvores
+const R_TRONCO = 0.4;        // raio do tronco (a copa começa em y = 2, acima do carro: só o tronco bate)
+const ATRITO_ARV = 2.5;      // perda de velocidade por segundo enquanto encosta
+const GIRO_BATIDA = 0.08;    // quanto uma batida fora do centro faz o carro girar
+// o carro vira retângulos no chão: [centro lateral, centro frontal, meia-largura, meia-profundidade]
+const PARTES = [
+  { cx: 0, cz: 0, hx: 0.95, hz: 2 },        // carroceria (1,9 x 4)
+  { cx: -1, cz: 1.3, hx: 0.2, hz: 0.42 },   // pneus: 0,4 de largura e 0,84 de diâmetro (como as rodas)
+  { cx: 1, cz: 1.3, hx: 0.2, hz: 0.42 },
+  { cx: -1, cz: -1.3, hx: 0.2, hz: 0.42 },
+  { cx: 1, cz: -1.3, hx: 0.2, hz: 0.42 },
+];
+
+// pior penetração do tronco (tx, tz) contra as peças do carro, ou null se não encosta
+function testarTronco(tx, tz) {
+  const s = Math.sin(ang), c = Math.cos(ang);
+  const lx = (tx - pos.x) * c - (tz - pos.z) * s;   // tronco no sistema do carro: x = direita
+  const lz = (tx - pos.x) * s + (tz - pos.z) * c;   //                              z = frente
+  let pior = null;
+  for (const p of PARTES) {
+    const ex = lx - p.cx, ez = lz - p.cz;           // relativo ao centro da peça
+    const qx = Math.max(-p.hx, Math.min(p.hx, ex)); // ponto do retângulo mais perto do tronco
+    const qz = Math.max(-p.hz, Math.min(p.hz, ez));
+    let nx = ex - qx, nz = ez - qz, prof, px = qx + p.cx, pz = qz + p.cz;
+    const d2 = nx * nx + nz * nz;
+    if (d2 > 1e-8) {
+      if (d2 >= R_TRONCO * R_TRONCO) continue;      // longe demais: sem batida
+      const d = Math.sqrt(d2);
+      nx /= d; nz /= d; prof = R_TRONCO - d;
+    } else {                                        // centro do tronco DENTRO da peça: sai pela face mais perto
+      const gx = p.hx - Math.abs(ex), gz = p.hz - Math.abs(ez);
+      if (gx < gz) { nx = Math.sign(ex) || 1; nz = 0; prof = R_TRONCO + gx; px = p.cx + nx * p.hx; pz = lz; }
+      else { nz = Math.sign(ez) || 1; nx = 0; prof = R_TRONCO + gz; pz = p.cz + nz * p.hz; px = lx; }
+    }
+    if (!pior || prof > pior.prof) pior = { nx, nz, prof, px, pz };  // vale só a peça mais enterrada
+  }
+  return pior;
+}
+
+// resolve as batidas; devolve a maior velocidade de impacto (0 se não bateu)
+function colidirArvores(dt) {
+  let impacto = 0, encostou = false;
+  for (let it = 0; it < 3; it++) {                  // poucas passadas: cobre duas árvores juntas
+    let achou = false;
+    for (const [tx, tz] of ARVORES) {
+      if ((tx - pos.x) ** 2 + (tz - pos.z) ** 2 > 9) continue;   // longe: nem testa
+      const h = testarTronco(tx, tz);
+      if (!h) continue;
+      achou = encostou = true;
+      const s = Math.sin(ang), c = Math.cos(ang);
+      // normal do tronco PARA o carro, no mundo (a do teste vai do carro para o tronco)
+      const nx = -(h.nx * c + h.nz * s), nz = -(-h.nx * s + h.nz * c);
+      pos.x += nx * h.prof;                         // 1) tira o carro de dentro, exatamente até encostar
+      pos.z += nz * h.prof;
+      const vn = vel.x * nx + vel.z * nz;           // 2) cancela só a parte que vai CONTRA o tronco
+      if (vn < 0) {
+        const e = 0.3 * Math.max(0, Math.min(1, (-vn - 3) / 10));   // quique só em batida forte
+        const J = -(1 + e) * vn;
+        vel.x += nx * J; vel.z += nz * J;
+        const rx = h.px * c + h.pz * s, rz = -h.px * s + h.pz * c;  // ponto de contato, relativo ao centro do carro
+        giro += GIRO_BATIDA * (nx * rz - nz * rx) * J;              // 3) fora do centro, a batida gira o carro
+        impacto = Math.max(impacto, -vn);
+      }
+    }
+    if (!achou) break;
+  }
+  if (encostou) vel.multiplyScalar(Math.max(0, 1 - ATRITO_ARV * dt));  // raspar no tronco gasta velocidade
+  giro = Math.max(-3, Math.min(3, giro));
+  return impacto;
+}
 
 function reiniciar() {
   const a = centro[N - 4], b = centro[N - 3];   // grid de largada: um pouco antes da linha
   pos.set(a.x, 0, a.z);
   vel.set(0, 0, 0);
   ang = Math.atan2(b.x - a.x, b.z - a.z);
-  volante = 0; volta = 1; prox = 1; tempo = 0; rodando = false;
+  volante = 0; giro = 0; aviso = 0; volta = 1; prox = 1; tempo = 0; rodando = false;
   camera.position.set(pos.x - Math.sin(ang) * 11, 5.5, pos.z - Math.cos(ang) * 11);
 }
 reiniciar();
@@ -3521,6 +3597,13 @@ renderer.setAnimationLoop(() => {
 
   // 5) ...e só depois gira o bico: a velocidade continua indo para o lado antigo, e isso é a derrapagem
   ang += volante * VOLTA * (fm ? 1.5 : 1) * Math.max(-1, Math.min(1, vF / 8)) * dt;
+  ang += giro * dt;                               // giro vindo de batidas...
+  giro *= Math.exp(-dt * 6);                      // ...que o atrito amortece rápido
+
+  // 6) colisão com as árvores, já com a posição e o ângulo finais deste quadro
+  const impacto = colidirArvores(dt);
+  if (impacto > 6) aviso = 0.8;
+  aviso = Math.max(0, aviso - dt);
   const cx = Math.sin(ang), cz = Math.cos(ang);
 
   // marcas de pneu quando há derrapagem
@@ -3557,7 +3640,7 @@ renderer.setAnimationLoop(() => {
   const feitos = prox === 0 ? CPS.length - 1 : prox - 1;
   hud.innerHTML = 'Volta ' + volta + '   Tempo ' + fmt(tempo) + '<br>Última ' + fmt(ultima) + '   Melhor ' + fmt(melhor) +
     '<br>' + Math.round(vel.length() * 3.6) + ' km/h   Checkpoints ' + feitos + '/' + (CPS.length - 1) +
-    (naGrama ? '   GRAMA!' : '') + (derrapando ? '   DERRAPANDO!' : '');
+    (naGrama ? '   GRAMA!' : '') + (derrapando ? '   DERRAPANDO!' : '') + (aviso > 0 ? '   BATEU!' : '');
   renderer.render(scene, camera);
 });`},
 {t:"Pong 3D",
