@@ -200,508 +200,318 @@ const G=0,  // Grass
 
 const WALKABLE = new Set([G, P, E, F, R, K, L, H, V, Z, U, D, O, J, X, Y, Q, C, M, N]);
 
-// ── Tile Renderer ──────────────────────
-function drawTile(id, px, py, now) {
-  const col = px / TS | 0, row = py / TS | 0; // tile coords for deterministic patterns
+// ── Arte dos mapas ─────────────────────
+// Cada mapa tem seu tema. g = cor do chão, wall/roof = construções e bordas.
+const THEMES = {
+  cpu:  { grass:'#3c7a3e', wall:'#8a8fa8', roof:'#b0483c', house:'#d8c49a', floor:'#8a5c34', border:'stone',  leaf:'#2f8a42', path:'#b39a6a' },
+  mem:  { grass:'#2a6458', wall:'#5a6a78', roof:'#46708a', house:'#c0c8c0', floor:'#70503a', border:'forest', leaf:'#1f7a60', path:'#9a9478' },
+  net:  { wall:'#1e4a44', roof:'#1c6858', house:'#163630', floor:'#103028', border:'tech', accent:'#2affa0', path:'#3a5a58' },
+  lab:  { wall:'#4a4a82', roof:'#6a62b8', house:'#343466', floor:'#2c2c52', border:'tech', accent:'#9a8aff', path:'#5a5a8c' },
+  fut:  { wall:'#243458', roof:'#2a4878', house:'#182848', floor:'#18243c', border:'tech', accent:'#2ad8ff', path:'#3a4a6a' },
+  oss:  { wall:'#2a5434', roof:'#c07a2a', house:'#5a4426', floor:'#6a4a28', border:'tech', accent:'#5aff6a', path:'#6a6448' },
+  prog: { wall:'#5a3a2a', roof:'#c05a28', house:'#4a3024', floor:'#33241c', border:'tech', accent:'#ffa040', path:'#7a604a' },
+  cs:   { wall:'#3a3a62', roof:'#7a48a8', house:'#34284e', floor:'#2a2440', border:'tech', accent:'#d08aff', path:'#5c5474' },
+};
+
+const rnd = (x, y, i) => ((Math.sin(x*127.1 + y*311.7 + i*74.7) * 43758.5453) % 1 + 1) % 1;
+const mapTile = (m, c, r) => (c < 0 || r < 0 || c >= MC || r >= MR) ? W : MAPS[m].tiles[r][c];
+const NATURE = new Set(['cpu', 'mem']);
+
+function groundGrass(g, th, c, r) {
+  box(g, th.grass, 0, 0, TS, TS);
+  for (let i = 0; i < 9; i++) {
+    const x = rnd(c,r,i)*28 | 0, y = rnd(c,r,i+20)*28 | 0;
+    box(g, shade(th.grass, i%2 ? -0.14 : 0.09), x, y, 4, 2);
+  }
+  for (let i = 0; i < 3; i++) {
+    const x = 2 + rnd(c,r,i+40)*26 | 0, y = 4 + rnd(c,r,i+50)*24 | 0, l = shade(th.grass, 0.24);
+    box(g,l,x,y,1,3); box(g,l,x+2,y-1,1,4); box(g,l,x+4,y+1,1,2);
+  }
+  const k = rnd(c,r,99);
+  if (k < 0.07) { const x = 6+rnd(c,r,61)*18|0, y = 6+rnd(c,r,62)*18|0; box(g,'#f4f4ff',x,y,4,2); box(g,'#f4f4ff',x+1,y-1,2,4); box(g,'#ffd040',x+1,y,2,2); }
+  else if (k > 0.94) { box(g,'#7c8488',18,20,7,4); box(g,'#a8b0b4',19,19,4,2); box(g,'#505860',18,23,7,1); }
+}
+
+// Desenha o chão de um tile "base" (também usado sob árvores, NPCs etc.)
+function groundFor(g, m, id, c, r) {
+  const th = THEMES[m];
+  const fill = col => box(g, col, 0, 0, TS, TS);
+  const tile = (base) => { fill(shade(base,-0.3)); box(g,base,1,1,30,30); box(g,shade(base,0.12),1,1,30,1); box(g,shade(base,0.07),1,1,1,30); };
   switch (id) {
-    case G: { // Grass
-      ctx.fillStyle = '#172817';
-      ctx.fillRect(px, py, TS, TS);
+    case G: groundGrass(g, th, c, r); break;
+    case F: // assoalho / tapete interno
+      fill(th.floor);
+      for (let y = 0; y < 32; y += 8) { box(g,shade(th.floor,-0.28),0,y+7,32,1); box(g,shade(th.floor,-0.28),(y*5+c*11)%30,y,1,7); box(g,shade(th.floor,0.12),0,y,32,1); }
+      break;
+    case K: {
+      fill('#0c2a24'); box(g,'#0f332b',1,1,30,30);
+      const t = '#1c5c46', k = rnd(c,r,1);
+      if (k < 0.35) { box(g,t,0,9,32,2); box(g,t,0,21,32,2); box(g,'#3a9a70',5+(rnd(c,r,2)*20|0),8,4,4); }
+      else if (k < 0.55) { box(g,t,9,0,2,32); box(g,t,21,0,2,32); box(g,'#3a9a70',8,5+(rnd(c,r,3)*20|0),4,4); }
+      else if (k < 0.68) { box(g,t,0,15,16,2); box(g,t,15,15,2,17); box(g,'#3a9a70',13,13,6,6); box(g,'#0c2a24',15,15,2,2); }
+      else if (k < 0.74) { for (let i=0;i<4;i++) { box(g,'#c8b860',5,9+i*4,3,2); box(g,'#c8b860',24,9+i*4,3,2); } box(g,'#16181c',8,7,16,18); box(g,'#2c3038',9,8,14,2); box(g,'#6affc0',11,12,2,2); }
+      break;
+    }
+    case H: tile('#2a2a4c'); for (const [x,y] of [[3,3],[27,3],[3,27],[27,27]]) box(g,'#5a5a90',x,y,2,2);
+      if (rnd(c,r,1) < 0.12) { for (let i=7;i<25;i+=4) box(g,'#16162c',7,i,18,2); } break;
+    case Z: tile('#182440'); box(g,'#22345c',5,5,22,22); box(g,'#182440',6,6,20,20); break;
+    case V: fill('#12141e'); for (let i=0;i<14;i++) box(g,'#1e2230',rnd(c,r,i)*30|0,rnd(c,r,i+30)*30|0,2,1); break;
+    case O: tile('#12261a'); for (let y=6;y<28;y+=7) box(g,'#1e4a2a',4,y,6+(rnd(c,r,y)*18|0),2); break;
+    case J: fill('#7a5630'); for (let y=0;y<32;y+=8) { box(g,'#563a1e',0,y+7,32,1); box(g,'#8e6a3c',0,y,32,1); box(g,'#563a1e',(y*3+c*13+r*5)%29,y,1,7); } break;
+    case X: tile('#33241c'); box(g,'#241812',15,1,2,30); box(g,'#241812',1,15,30,2); for (const [x,y] of [[4,4],[20,20]]) box(g,'#6a4228',x,y,7,3); break;
+    case Y: tile('#1c2c4a'); for (let y=5;y<28;y+=9) { box(g,'#2c4a78',5,y,22,5); box(g,'#4a74b0',5,y,22,1); } break;
+    case Q: tile('#1a2c20'); box(g,'#4a8a50',5,8,2,2); box(g,'#4a8a50',7,10,2,2); box(g,'#4a8a50',5,12,2,2); box(g,'#2c5434',12,10,8+(rnd(c,r,1)*10|0),2); break;
+    case C: tile('#2a3442'); for (let i=0;i<6;i++) box(g,'#3a4658',rnd(c,r,i)*28|0,rnd(c,r,i+9)*28|0,3,1); break;
+    case M: tile('#16302e'); for (let y=0;y<3;y++) for (let x=0;x<3;x++) { const px=6+x*9, py=5+y*9; if (rnd(c+x,r+y,5) > 0.5) box(g,'#2c7a60',px+1,py,2,6); else { box(g,'#24584a',px,py,4,6); box(g,'#16302e',px+1,py+1,2,4); } } break;
+    case N: tile('#262040'); { const a='#4a3a74'; box(g,a,6,6,20,1); box(g,a,6,6,1,20); for (let i=0;i<20;i++) box(g,a,6+i,6+i,1,1); for (const [x,y] of [[4,4],[24,4],[4,24],[24,24]]) box(g,'#7a62b4',x,y,4,4); } break;
+    default: fill(th.grass || th.floor);
+  }
+}
 
-      // Hash determinístico por tile
-      const hash = (n) => ((Math.sin(n) * 43758.5453) % 1 + 1) % 1;
+// Chão que combina com os vizinhos (para objetos sobre o piso)
+function baseUnder(m, c, r) {
+  if (NATURE.has(m)) return G;
+  for (const [dx,dy] of [[0,1],[-1,0],[1,0],[0,-1],[0,2],[2,0],[-2,0]]) {
+    const t = mapTile(m, c+dx, r+dy);
+    if ([K,H,Z,V,O,J,X,Y,Q,C,M,N].includes(t)) return t;
+  }
+  return ({net:K, lab:H, fut:Z, oss:O, prog:X, cs:C})[m];
+}
 
-      const pontos = [
-        { cor: '#122212', s: 3 },
-        { cor: '#1d3e1d', s: 2 },
-        { cor: '#2a5c2a', s: 2 },
-        { cor: '#1d3e1d', s: 3 },
-        { cor: '#122212', s: 2 },
-        { cor: '#2a5c2a', s: 2 },
-      ];
+function paintPath(g, m, c, r) {
+  const th = THEMES[m], p = th.path;
+  groundFor(g, m, baseUnder(m,c,r), c, r);
+  const link = (dx,dy) => [P,E,L,U,D].includes(mapTile(m,c+dx,r+dy));
+  const n = link(0,-1), s = link(0,1), w = link(-1,0), e = link(1,0);
+  const x0 = w?0:3, x1 = e?32:29, y0 = n?0:3, y1 = s?32:29;
+  box(g, shade(p,-0.35), x0, y0, x1-x0, y1-y0);
+  const ix0 = w?0:5, ix1 = e?32:27, iy0 = n?0:5, iy1 = s?32:27;
+  box(g, p, ix0, iy0, ix1-ix0, iy1-iy0);
+  for (let i = 0; i < 6; i++) {
+    const x = 6+(rnd(c,r,i)*17|0), y = 6+(rnd(c,r,i+12)*18|0);
+    box(g, shade(p, i%2 ? 0.18 : -0.16), x, y, 4, 3);
+  }
+}
 
-      pontos.forEach((p, i) => {
-        const ox = hash(col * 127 + row * 311 + i * 57)  * (TS - p.s) | 0;
-        const oy = hash(col * 233 + row * 179 + i * 83)  * (TS - p.s) | 0;
-        ctx.fillStyle = p.cor;
-        ctx.fillRect(px + ox, py + oy, p.s, p.s);
-      });
+function paintBuilding(g, m, c, r) {
+  const th = THEMES[m];
+  const isB = (dx,dy) => mapTile(m,c+dx,r+dy) === B;
+  const front = !isB(0,1) && mapTile(m,c,r+1) !== F; // face virada para baixo
+  if (front) { // fachada
+    box(g, th.house, 0, 0, 32, 32);
+    for (let y = 8; y < 28; y += 7) box(g, shade(th.house,-0.12), 0, y, 32, 1);
+    box(g, th.roof, 0, 0, 32, 7); box(g, shade(th.roof,-0.4), 0, 7, 32, 2);
+    for (let x = 2; x < 32; x += 8) box(g, shade(th.roof,0.2), x, 1, 4, 5);
+    box(g, '#2a2234', 8, 13, 16, 13); box(g, '#7ad4f0', 10, 15, 12, 9); box(g, '#d8f8ff', 11, 16, 4, 2);
+    box(g, '#2a2234', 15, 15, 2, 9); box(g, shade(th.house,0.3), 7, 26, 18, 2);
+    box(g, shade(th.house,-0.4), 0, 29, 32, 3);
+  } else { // telhado
+    box(g, th.roof, 0, 0, 32, 32);
+    for (let y = 0; y < 32; y += 8) {
+      box(g, shade(th.roof,-0.28), 0, y+6, 32, 2);
+      for (let x = (y%16 ? 0 : 5); x < 32; x += 10) box(g, shade(th.roof,-0.2), x, y, 1, 6);
+      box(g, shade(th.roof,0.16), 0, y, 32, 1);
+    }
+    const edge = shade(th.roof,-0.5), hi = shade(th.roof,0.35);
+    if (!isB(0,-1)) { box(g,edge,0,0,32,2); box(g,hi,0,2,32,2); }
+    if (!isB(-1,0)) box(g,edge,0,0,3,32);
+    if (!isB(1,0))  box(g,edge,29,0,3,32);
+    if (!isB(0,1))  { box(g,hi,0,27,32,2); box(g,edge,0,29,32,3); }
+  }
+}
 
-      break;
-    }
-    case W: { // Wall
-      ctx.fillStyle = '#242436';
-      ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#1a1a28';
-      ctx.fillRect(px, py, TS, 1); ctx.fillRect(px, py, 1, TS);
-      ctx.fillStyle = '#2e2e46';
-      ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      ctx.fillStyle = '#232338';
-      ctx.fillRect(px+2, py+2, 14, 13);
-      ctx.fillRect(px+16+1, py+17, 13, 12);
-      break;
-    }
-    case P: { // Stone path
-      ctx.fillStyle = '#383626';
-      ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#44422e';
-      ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      ctx.fillStyle = '#38362a';
-      ctx.fillRect(px+2, py+2, 13, 13);
-      ctx.fillRect(px+17, py+17, 13, 13);
-      break;
-    }
-    case A: { // Water (animated)
-      const w = Math.sin(now*0.001 + col*0.4 + row*0.3);
-      ctx.fillStyle = `hsl(210,68%,${17+w*4}%)`;
-      ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = 'rgba(120,200,255,0.14)';
-      const wx = (Math.sin(now*0.0008 + col*0.2)*6 + 6) | 0;
-      ctx.fillRect(px+wx, py+7, TS-wx-4, 3);
-      ctx.fillRect(px+(TS-wx-12), py+19, TS-wx-6, 2);
-      break;
-    }
-    case E: { // Exit portal (animated)
-      ctx.fillStyle = '#060618';
-      ctx.fillRect(px, py, TS, TS);
-      const pls = 0.5 + 0.5*Math.sin(now*0.004);
-      ctx.fillStyle = `rgba(0,255,180,${0.15+pls*0.25})`;
-      ctx.fillRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = `rgba(0,255,180,${0.5+pls*0.5})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = '#00ffbb'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px+9, py+16); ctx.lineTo(px+22, py+16);
-      ctx.moveTo(px+17,py+11); ctx.lineTo(px+22,py+16); ctx.lineTo(px+17,py+21);
-      ctx.stroke();
-      break;
-    }
-    case L: { // Exit portal — left arrow (animated)
-      ctx.fillStyle = '#060618';
-      ctx.fillRect(px, py, TS, TS);
-      const plsL = 0.5 + 0.5*Math.sin(now*0.004);
-      ctx.fillStyle = `rgba(0,255,180,${0.15+plsL*0.25})`;
-      ctx.fillRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = `rgba(0,255,180,${0.5+plsL*0.5})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = '#00ffbb'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px+23, py+16); ctx.lineTo(px+10, py+16);
-      ctx.moveTo(px+15,py+11); ctx.lineTo(px+10,py+16); ctx.lineTo(px+15,py+21);
-      ctx.stroke();
-      break;
-    }
-    case T: { // Tree
-      ctx.fillStyle = '#172817'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#4a2a08'; ctx.fillRect(px+13, py+20, 6, 12);
-      ctx.fillStyle = '#175417';
-      ctx.beginPath(); ctx.arc(px+16, py+12, 13, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = '#1e6a20';
-      ctx.beginPath(); ctx.arc(px+13, py+10, 8, 0, Math.PI*2); ctx.fill();
-      break;
-    }
-    case AR: { // Arbusto
-      const hash = (n) => ((Math.sin(n) * 43758.5453) % 1 + 1) % 1;
-
-      // Chão de grama embaixo
-      ctx.fillStyle = '#172817';
-      ctx.fillRect(px, py, TS, TS);
-
-      // Tronco
-      ctx.fillStyle = '#4a2a08';
-      ctx.fillRect(px+13, py+24, 6, 8);
-
-      // Massa principal (verde escuro)
-      ctx.fillStyle = '#1a4d1a';
-      ctx.beginPath();
-      ctx.arc(px+16, py+15, 12, 0, Math.PI*2);
-      ctx.fill();
-
-      // Bolinhas secundárias para dar volume
-      ctx.fillStyle = '#1f5c1f';
-      ctx.beginPath(); ctx.arc(px+9,  py+17, 8, 0, Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.arc(px+23, py+17, 8, 0, Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.arc(px+16, py+10, 7, 0, Math.PI*2); ctx.fill();
-
-      // Highlight (luz vindo de cima)
-      ctx.fillStyle = '#2e7d2e';
-      ctx.beginPath(); ctx.arc(px+14, py+11, 5, 0, Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.arc(px+8,  py+14, 4, 0, Math.PI*2); ctx.fill();
-
-      break;
-    }
-    case F: { // Interior floor
-      ctx.fillStyle = '#1e1e32'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#23233e'; ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      ctx.fillStyle = '#1a1a2e';
-      ctx.fillRect(px+2, py+2, TS/2-4, TS/2-4);
-      ctx.fillRect(px+TS/2+2, py+TS/2+2, TS/2-4, TS/2-4);
-      break;
-    }
-    case B: { // Building wall
-      ctx.fillStyle = '#181828'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#20203a'; ctx.fillRect(px+2, py+2, TS-4, TS-4);
-      const gl = 0.2 + 0.15*Math.sin(now*0.0015+col+row);
-      ctx.fillStyle = `rgba(40,180,255,${gl})`;
-      ctx.fillRect(px+7, py+7, 8, 8);
-      ctx.fillRect(px+17, py+7, 8, 8);
-      break;
-    }
-    case R: { // Road
-      ctx.fillStyle = '#1e1e1e'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#262626'; ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      ctx.fillStyle = '#363636'; ctx.fillRect(px, py+14, TS, 4);
-      break;
-    }
-    case K: { // Circuit board floor
-      ctx.fillStyle = '#081412'; ctx.fillRect(px, py, TS, TS);
-      ctx.strokeStyle = '#004422'; ctx.lineWidth = 1;
-      ctx.strokeRect(px+4, py+4, TS-8, TS-8);
-      ctx.fillStyle = '#002e16';
-      ctx.fillRect(px+14, py, 4, TS); ctx.fillRect(px, py+14, TS, 4);
-      const glow = 0.3 + 0.3*Math.sin(now*0.003+col*0.15+row*0.2);
-      ctx.fillStyle = `rgba(0,220,100,${glow})`;
-      ctx.fillRect(px+14, py+14, 4, 4);
-      break;
-    }
-    case H: { // High-tech lab floor
-      // Base 32x32
-      ctx.fillStyle = '#0a0a1a'; ctx.fillRect(px, py, TS, TS);
-      // Borda (4 lados com fillRect, igual ao padrão dos outros tiles)
-      ctx.fillStyle = 'rgba(80,80,200,0.4)';
-      ctx.fillRect(px,       py,       TS, 1);  // top
-      ctx.fillRect(px,       py+TS-1,  TS, 1);  // bottom
-      ctx.fillRect(px,       py,       1,  TS);  // left
-      ctx.fillRect(px+TS-1,  py,       1,  TS);  // right
-      // Cruz interna (começa em 1 e vai até TS-1 para não vazar na borda)
-      ctx.fillStyle = 'rgba(60,60,160,0.3)';
-      ctx.fillRect(px+15, py+1, 2, TS-2); // vertical
-      ctx.fillRect(px+1, py+15, TS-2, 2); // horizontal
-      // Quadradinhos nos 4 cantos
-      ctx.fillStyle = '#12122e';
-      ctx.fillRect(px+2,  py+2,  12, 12);
-      ctx.fillRect(px+18, py+2,  12, 12);
-      ctx.fillRect(px+2,  py+18, 12, 12);
-      ctx.fillRect(px+18, py+18, 12, 12);
-      // Centro pulsante
-      const gh = 0.25 + 0.25*Math.sin(now*0.003 + col*0.2 + row*0.3);
-      ctx.fillStyle = `rgba(100,80,255,${gh})`;
-      ctx.fillRect(px+14, py+14, 4, 4);
-      break;
-    }
-    case V: { // aVenue — futuristic neon road
-      ctx.fillStyle = '#0c0c14'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#111118'; ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      // Faixas laterais neon — amplitude reduzida
-      const nv = 0.3 + 0.1*Math.sin(now*0.002 + col*0.25);
-      ctx.fillStyle = `rgba(0,220,255,${nv})`;
-      ctx.fillRect(px, py,      TS, 2);
-      ctx.fillRect(px, py+TS-2, TS, 2);
-      // Linha central — usa sin em vez de on/off para transição suave
-      const dash = 0.3 + 0.2*Math.sin(now*0.003 + col*0.8);
-      ctx.fillStyle = `rgba(255,220,0,${dash})`;
-      ctx.fillRect(px+14, py+12, 4, 8);
-      break;
-    }
-    case S: { // Skyscraper wall
-      ctx.fillStyle = '#080812'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#10101e'; ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      // Janelas com brilho independente por tile
-      const sw  = 0.2 + 0.15*Math.sin(now*0.0018 + col*1.3 + row*0.9);
-      const sw2 = 0.2 + 0.15*Math.sin(now*0.0022 + col*0.7 + row*1.4);
-      ctx.fillStyle = `rgba(0,180,255,${sw})`;
-      ctx.fillRect(px+4,  py+4,  10, 10);
-      ctx.fillRect(px+18, py+18, 10, 10);
-      ctx.fillStyle = `rgba(180,0,255,${sw2})`;
-      ctx.fillRect(px+18, py+4,  10, 10);
-      ctx.fillRect(px+4,  py+18, 10, 10);
-      // Borda neon fina
-      ctx.fillStyle = 'rgba(0,150,255,0.4)';
-      ctx.fillRect(px,    py,    TS, 1);
-      ctx.fillRect(px,    py,    1,  TS);
-      break;
-    }
-    case Z: { // City plaza — holographic ground
-      ctx.fillStyle = '#080810'; ctx.fillRect(px, py, TS, TS);
-      // Grade holográfica com fillRect (sem stroke)
-      const gz = 0.12 + 0.08*Math.sin(now*0.0015 + col*0.4 + row*0.3);
-      ctx.fillStyle = `rgba(0,200,255,${gz})`;
-      ctx.fillRect(px,    py+10, TS, 1);
-      ctx.fillRect(px,    py+21, TS, 1);
-      ctx.fillRect(px+10, py,    1,  TS);
-      ctx.fillRect(px+21, py,    1,  TS);
-      // Nós brilhantes nos cruzamentos
-      const gr = 0.3 + 0.2*Math.sin(now*0.002 + col*0.5 + row*0.6);
-      ctx.fillStyle = `rgba(0,255,255,${gr})`;
-      ctx.fillRect(px+9,  py+9,  3, 3);
-      ctx.fillRect(px+20, py+9,  3, 3);
-      ctx.fillRect(px+9,  py+20, 3, 3);
-      ctx.fillRect(px+20, py+20, 3, 3);
-      break;
-    }
-    case U: { // exit Up arrow (animated)
-      ctx.fillStyle = '#060618'; ctx.fillRect(px, py, TS, TS);
-      const plsU = 0.5 + 0.5*Math.sin(now*0.004);
-      ctx.fillStyle = `rgba(0,255,180,${0.15+plsU*0.25})`;
-      ctx.fillRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = `rgba(0,255,180,${0.5+plsU*0.5})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = '#00ffbb'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px+16, py+23); ctx.lineTo(px+16, py+10);
-      ctx.moveTo(px+11, py+15); ctx.lineTo(px+16, py+10); ctx.lineTo(px+21, py+15);
-      ctx.stroke();
-      break;
-    }
-    case D: { // exit Down arrow (animated)
-      ctx.fillStyle = '#060618'; ctx.fillRect(px, py, TS, TS);
-      const plsD = 0.5 + 0.5*Math.sin(now*0.004);
-      ctx.fillStyle = `rgba(0,255,180,${0.15+plsD*0.25})`;
-      ctx.fillRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = `rgba(0,255,180,${0.5+plsD*0.5})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px+4, py+4, TS-8, TS-8);
-      ctx.strokeStyle = '#00ffbb'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px+16, py+9);  ctx.lineTo(px+16, py+22);
-      ctx.moveTo(px+11, py+17); ctx.lineTo(px+16, py+22); ctx.lineTo(px+21, py+17);
-      ctx.stroke();
-      break;
-    }
-    case O: { // Open-source terminal floor
-      ctx.fillStyle = '#030d03'; ctx.fillRect(px, py, TS, TS);
-      // Scanlines
-      ctx.fillStyle = 'rgba(0,40,0,0.6)';
-      ctx.fillRect(px, py+8,  TS, 2);
-      ctx.fillRect(px, py+20, TS, 2);
-      // Borda terminal verde
-      ctx.fillStyle = 'rgba(0,180,0,0.35)';
-      ctx.fillRect(px,       py,      TS, 1);
-      ctx.fillRect(px,       py+TS-1, TS, 1);
-      ctx.fillRect(px,       py,      1,  TS);
-      ctx.fillRect(px+TS-1,  py,      1,  TS);
-      // Cursor piscante por tile
-      const cur = Math.sin(now*0.005 + col*0.9 + row*1.1) > 0.3;
-      if (cur) {
-        ctx.fillStyle = `rgba(0,255,60,0.7)`;
-        ctx.fillRect(px+4, py+12, 8, 2);
+function paintWall(g, m, c, r) {
+  const th = THEMES[m];
+  if (th.border === 'forest') { groundGrass(g, th, c, r); return; }
+  const w = th.wall, below = mapTile(m,c,r+1) !== W;
+  box(g, shade(w,-0.45), 0, 0, 32, 32);
+  if (th.border === 'stone') {
+    for (let row = 0; row < 4; row++) {
+      const off = row % 2 ? -8 : 0;
+      for (let x = off; x < 32; x += 16) {
+        box(g, shade(w, rnd(c*2+x,r*4+row,3)*0.2-0.15), x+1, row*8+1, 14, 6);
+        box(g, shade(w,0.25), x+1, row*8+1, 14, 1);
       }
-      // Caracteres simulados
-      ctx.fillStyle = 'rgba(0,160,0,0.25)';
-      ctx.fillRect(px+4,  py+5,  6, 1);
-      ctx.fillRect(px+12, py+5,  8, 1);
-      ctx.fillRect(px+4,  py+22, 10, 1);
-      ctx.fillRect(px+16, py+22, 5,  1);
+    }
+    if (rnd(c,r,7) < 0.35) { box(g,'#4a8a44',3+(rnd(c,r,8)*18|0),0,9,3); box(g,'#4a8a44',5+(rnd(c,r,8)*18|0),3,3,3); }
+  } else {
+    box(g, w, 1, 1, 30, 30); box(g, shade(w,0.25), 1, 1, 30, 2); box(g, shade(w,-0.2), 4, 7, 24, 18);
+    for (const [x,y] of [[2,4],[28,4],[2,27],[28,27]]) box(g, shade(w,0.45), x, y, 2, 2);
+    for (let y = 10; y < 22; y += 4) box(g, shade(w,-0.4), 7, y, 18, 2);
+  }
+  if (below) { box(g,'rgba(0,0,0,0.45)',0,27,32,5); if (th.accent) box(g,th.accent,0,25,32,2); }
+}
+
+function paintTower(g, m, c, r) {
+  const isS = (dx,dy) => mapTile(m,c+dx,r+dy) === S;
+  box(g,'#101830',0,0,32,32);
+  box(g,'#26365c',isS(-1,0)?0:3,0,32-(isS(-1,0)?0:3)-(isS(1,0)?0:3),32);
+  if (!isS(0,-1)) { box(g,'#4a6aa0',3,3,26,6); box(g,'#8ac0ff',3,3,26,2); box(g,'#8898b8',15,0,2,4); box(g,'#ff4a6a',14,0,4,2); }
+  for (let y = isS(0,-1)?3:12; y < 28; y += 8)
+    for (let x = 6; x < 26; x += 7) box(g, rnd(c*9+x,r*9+y,4) > 0.4 ? '#58d8ff' : '#1a2844', x, y, 5, 5);
+  if (!isS(0,1)) { box(g,'#b04aff',3,28,26,2); box(g,'#0a0e1c',3,30,26,2); }
+}
+
+const tileCache = new Map();
+function staticTile(m, id, c, r) {
+  const key = m + ':' + c + ':' + r;
+  let t = tileCache.get(key);
+  if (t) return t;
+  t = makeCanvas(TS, TS);
+  const g = t.getContext('2d');
+  switch (id) {
+    case P: paintPath(g, m, c, r); break;
+    case B: paintBuilding(g, m, c, r); break;
+    case W: paintWall(g, m, c, r); break;
+    case S: paintTower(g, m, c, r); break;
+    case A: box(g,'#1c5a9a',0,0,32,32); break;
+    case T: case AR: case I: case TC: case E: case L: case U: case D:
+      groundFor(g, m, baseUnder(m,c,r), c, r); break;
+    default: groundFor(g, m, id, c, r);
+  }
+  // Sombra projetada por paredes e construções acima
+  if (WALKABLE.has(id) && [B,W,S].includes(mapTile(m,c,r-1)) && THEMES[m].border !== 'forest') box(g,'rgba(0,0,0,0.28)',0,0,32,5);
+  tileCache.set(key, t);
+  return t;
+}
+
+function drawTile(id, px, py, now) {
+  const c = px / TS | 0, r = py / TS | 0, m = gs.mapId, th = THEMES[m];
+  ctx.drawImage(staticTile(m, id, c, r), px, py);
+  const f = (fill, x, y, w, h) => { ctx.fillStyle = fill; ctx.fillRect(px+x, py+y, w, h); };
+  const wave = (speed, off) => 0.5 + 0.5*Math.sin(now*speed + c*0.6 + r*0.9 + off);
+
+  switch (id) {
+    case A: {
+      f(`rgba(80,170,230,${0.12 + 0.16*wave(0.0012,0)})`, 0,0,32,32);
+      const s = (now*0.006 + c*9 + r*17) % 32 | 0;
+      f('rgba(200,240,255,0.55)', s, 8, Math.min(9,32-s), 2);
+      f('rgba(200,240,255,0.35)', 31-s, 22, Math.min(7,s+1), 2);
+      // margens
+      const land = (dx,dy) => mapTile(m,c+dx,r+dy) !== A;
+      if (land(0,-1)) { f('#6a5436',0,0,32,6); f('#bfa874',0,0,32,3); f('rgba(255,255,255,0.5)',0,6,32,1); }
+      if (land(0,1))  { f('#bfa874',0,28,32,4); f('rgba(255,255,255,0.45)',0,27,32,1); }
+      if (land(-1,0)) { f('#bfa874',0,0,4,32); f('rgba(255,255,255,0.45)',4,0,1,32); }
+      if (land(1,0))  { f('#bfa874',28,0,4,32); f('rgba(255,255,255,0.45)',27,0,1,32); }
+      if (rnd(c,r,4) > 0.82) { f('#2e9a54',10,13,12,7); f('#48bc6a',12,13,7,3); f('#ff90c0',17,12,4,4); }
       break;
     }
-    case J: { // community Junction floor
-      ctx.fillStyle = '#110a00'; ctx.fillRect(px, py, TS, TS);
-      // Padrão de madeira clara — piso de coworking
-      ctx.fillStyle = '#1a1000';
-      ctx.fillRect(px+1,  py+1,  TS-2, 6);
-      ctx.fillRect(px+1,  py+17, TS-2, 6);
-      ctx.fillStyle = '#160d00';
-      ctx.fillRect(px+1,  py+9,  13, 12);
-      ctx.fillRect(px+16, py+9,  TS-17, 12);
-      // Brilho âmbar suave
-      const jg = 0.08 + 0.05*Math.sin(now*0.001 + col*0.3 + row*0.4);
-      ctx.fillStyle = `rgba(255,160,0,${jg})`;
-      ctx.fillRect(px+4, py+4, TS-8, TS-8);
-      break;
-    }
-    case X: { // compiled code floor — blocos encaixados, tom ferrugem/laranja
-      ctx.fillStyle = '#0e0800'; ctx.fillRect(px, py, TS, TS);
-      // Blocos de bytecode encaixados
-      ctx.fillStyle = '#1c1000';
-      ctx.fillRect(px+1,  py+1,  14, 14);
-      ctx.fillRect(px+17, py+1,  13, 14);
-      ctx.fillRect(px+1,  py+17, 14, 13);
-      ctx.fillRect(px+17, py+17, 13, 13);
-      // Conectores entre blocos
-      ctx.fillStyle = '#2a1800';
-      ctx.fillRect(px+15, py+6,  2, 4);
-      ctx.fillRect(px+15, py+22, 2, 4);
-      ctx.fillRect(px+6,  py+15, 4, 2);
-      ctx.fillRect(px+22, py+15, 4, 2);
-      // Brilho laranja pulsante
-      const xg = 0.15 + 0.1*Math.sin(now*0.0025 + col*0.4 + row*0.35);
-      ctx.fillStyle = `rgba(255,120,0,${xg})`;
-      ctx.fillRect(px+2,  py+2,  12, 12);
-      ctx.fillRect(px+18, py+2,  11, 12);
-      ctx.fillRect(px+2,  py+18, 12, 11);
-      ctx.fillRect(px+18, py+18, 11, 11);
-      break;
-    }
-    case Y: { // data stack floor — pilhas empilhadas, tom azul aço
-      ctx.fillStyle = '#030810'; ctx.fillRect(px, py, TS, TS);
-      // Camadas da pilha
-      ctx.fillStyle = '#081428';
-      ctx.fillRect(px+4, py+4,  TS-8, 6);
-      ctx.fillRect(px+4, py+13, TS-8, 6);
-      ctx.fillRect(px+4, py+22, TS-8, 6);
-      // Separadores
-      ctx.fillStyle = '#0c1e3c';
-      ctx.fillRect(px+4, py+10, TS-8, 1);
-      ctx.fillRect(px+4, py+19, TS-8, 1);
-      // Brilho azul-aço por camada, fases diferentes
-      const ya = 0.18 + 0.1*Math.sin(now*0.002  + col*0.3 + row*0.2);
-      const yb = 0.18 + 0.1*Math.sin(now*0.002  + col*0.3 + row*0.2 + 2);
-      const yc = 0.18 + 0.1*Math.sin(now*0.002  + col*0.3 + row*0.2 + 4);
-      ctx.fillStyle = `rgba(60,140,255,${ya})`; ctx.fillRect(px+5, py+5,  TS-10, 4);
-      ctx.fillStyle = `rgba(60,140,255,${yb})`; ctx.fillRect(px+5, py+14, TS-10, 4);
-      ctx.fillStyle = `rgba(60,140,255,${yc})`; ctx.fillRect(px+5, py+23, TS-10, 4);
-      break;
-    }
-    case Q: { // interpreted/REPL floor — prompt piscante, tom verde limão
-      ctx.fillStyle = '#050f05'; ctx.fillRect(px, py, TS, TS);
-      // Linhas de código simuladas
-      ctx.fillStyle = '#0a1a0a';
-      ctx.fillRect(px+1, py+1,  TS-2, TS-2);
-      ctx.fillStyle = 'rgba(80,200,80,0.18)';
-      ctx.fillRect(px+3, py+6,  18, 2);
-      ctx.fillRect(px+3, py+12, 14, 2);
-      ctx.fillRect(px+3, py+18, 20, 2);
-      ctx.fillRect(px+3, py+24, 10, 2);
-      // Prompt >>> piscante
-      const qp = 0.4 + 0.4*Math.sin(now*0.004 + col*0.7 + row*0.9);
-      ctx.fillStyle = `rgba(100,255,100,${qp})`;
-      ctx.fillRect(px+3, py+28, 4, 2);
-      // Borda limão suave
-      ctx.fillStyle = 'rgba(80,200,80,0.2)';
-      ctx.fillRect(px,       py,      TS, 1);
-      ctx.fillRect(px,       py+TS-1, TS, 1);
-      ctx.fillRect(px,       py,      1,  TS);
-      ctx.fillRect(px+TS-1,  py,      1,  TS);
-      break;
-    }
-    case C: { // academic Circuit floor — branco-giz sobre ardósia escura
-      ctx.fillStyle = '#080c10'; ctx.fillRect(px, py, TS, TS);
-      // Fundo ardósia
-      ctx.fillStyle = '#0d1218'; ctx.fillRect(px+1, py+1, TS-2, TS-2);
-      // Linhas de quadro-negro horizontais
-      ctx.fillStyle = 'rgba(200,220,255,0.08)';
-      ctx.fillRect(px+2, py+8,  TS-4, 1);
-      ctx.fillRect(px+2, py+16, TS-4, 1);
-      ctx.fillRect(px+2, py+24, TS-4, 1);
-      // Símbolo central pulsante (como Σ ou ∞ pixelado)
-      const cg = 0.2 + 0.12*Math.sin(now*0.0018 + col*0.5 + row*0.4);
-      ctx.fillStyle = `rgba(180,210,255,${cg})`;
-      ctx.fillRect(px+10, py+11, 12, 2); // topo do sigma
-      ctx.fillRect(px+10, py+15, 12, 2); // meio
-      ctx.fillRect(px+10, py+19, 12, 2); // base
-      ctx.fillRect(px+10, py+11, 2,  10); // vertical esquerdo
-      ctx.fillRect(px+20, py+11, 2,  4);  // diagonal topo
-      ctx.fillRect(px+20, py+17, 2,  4);  // diagonal base
-      break;
-    }
-    case M: { // theoretical Matrix floor — grade de dígitos binários
-      ctx.fillStyle = '#04080c'; ctx.fillRect(px, py, TS, TS);
-      // Mini dígitos binários simulados por bloquinhos
-      const digits = [
-        [1,0,1,1],[0,1,0,1],[1,1,0,0],[0,0,1,0],
-      ];
-      for (let r = 0; r < 4; r++) {
-        for (let dc = 0; dc < 4; dc++) {
-          const on = digits[r][dc];
-          const mg = on
-            ? 0.25 + 0.2*Math.sin(now*0.002 + col*0.3 + row*0.25 + r*0.7 + dc*0.5)
-            : 0.04;
-          ctx.fillStyle = `rgba(0,255,160,${mg})`;
-          ctx.fillRect(px+3 + dc*7, py+3 + r*7, 5, 5);
-        }
+    case E: case L: case U: case D: {
+      const col = th.accent || '#5affd0';
+      ctx.globalAlpha = 0.18 + 0.2*wave(0.004,0); f(col,1,1,30,30); ctx.globalAlpha = 1;
+      f(col,2,2,7,2); f(col,2,2,2,7); f(col,23,2,7,2); f(col,28,2,2,7);
+      f(col,2,28,7,2); f(col,2,23,2,7); f(col,23,28,7,2); f(col,28,23,2,7);
+      ctx.save();
+      ctx.translate(px+16, py+16);
+      ctx.rotate(id === E ? 0 : id === D ? Math.PI/2 : id === L ? Math.PI : -Math.PI/2);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+      for (let i = 0; i < 2; i++) {
+        const o = -9 + i*8 + ((now*0.008) % 4);
+        ctx.beginPath(); ctx.moveTo(o,-7); ctx.lineTo(o+6,0); ctx.lineTo(o,7); ctx.stroke();
       }
-      // Borda sutil
-      ctx.fillStyle = 'rgba(0,180,100,0.15)';
-      ctx.fillRect(px, py,      TS, 1);
-      ctx.fillRect(px, py+TS-1, TS, 1);
+      ctx.restore();
       break;
     }
-    case N: { // scientific network Node — teia de nós conectados
-      ctx.fillStyle = '#06060e'; ctx.fillRect(px, py, TS, TS);
-      // Linhas de conexão entre nós
-      const ng = 0.12 + 0.08*Math.sin(now*0.0014 + col*0.35 + row*0.45);
-      ctx.fillStyle = `rgba(180,100,255,${ng})`;
-      ctx.fillRect(px+8,  py+4,  1, 10); // topo-esq → centro
-      ctx.fillRect(px+23, py+4,  1, 10); // topo-dir → centro
-      ctx.fillRect(px+8,  py+18, 1, 10); // base-esq → centro
-      ctx.fillRect(px+23, py+18, 1, 10); // base-dir → centro
-      ctx.fillRect(px+9,  py+14, 14, 1); // horizontal centro
-      ctx.fillRect(px+9,  py+14, 14, 1);
-      // Nós (círculos pixelados 3x3)
-      const nr = 0.4 + 0.3*Math.sin(now*0.002 + col*0.6 + row*0.5);
-      ctx.fillStyle = `rgba(200,140,255,${nr})`;
-      ctx.fillRect(px+7,  py+3,  3, 3);  // topo-esq
-      ctx.fillRect(px+22, py+3,  3, 3);  // topo-dir
-      ctx.fillRect(px+7,  py+26, 3, 3);  // base-esq
-      ctx.fillRect(px+22, py+26, 3, 3);  // base-dir
-      ctx.fillRect(px+14, py+13, 4, 4);  // centro
+    case B: if (mapTile(m,c,r+1) !== B && mapTile(m,c,r+1) !== F)
+      f(`rgba(255,230,140,${0.12 + 0.2*wave(0.0012,2)})`,10,15,12,9);
+      break;
+    case W: if (th.accent && (c + r) % 4 === 0) f(wave(0.003,0) > 0.5 ? th.accent : '#101820',14,3,4,3); break;
+    case S: if (wave(0.0015,c*3) > 0.6) f('rgba(220,120,255,0.5)',13,19,5,5); break;
+    case K: if (rnd(c,r,1) < 0.55) { const s = (now*0.02 + c*13 + r*7) % 96 | 0; if (s < 30) f('#7affd0', rnd(c,r,1) < 0.35 ? s : 9, rnd(c,r,1) < 0.35 ? 9 : s, 2, 2); } break;
+    case H: if (rnd(c,r,6) < 0.15) f(`rgba(150,130,255,${0.25+0.6*wave(0.003,1)})`,14,14,4,4); break;
+    case Z: if (rnd(c,r,6) < 0.3) f(`rgba(40,220,255,${0.2+0.6*wave(0.002,1)})`,14,14,4,4); break;
+    case V: {
+      const hor = mapTile(m,c-1,r) === V && mapTile(m,c+1,r) === V;
+      const ver = mapTile(m,c,r-1) === V && mapTile(m,c,r+1) === V;
+      if (hor && !ver) f('#e8c848',8,15,16,2);
+      if (ver && !hor) f('#e8c848',15,8,2,16);
+      if (mapTile(m,c,r-1) !== V) f(`rgba(40,220,255,${0.35+0.25*wave(0.002,0)})`,0,0,32,2);
+      if (mapTile(m,c,r+1) !== V) f(`rgba(40,220,255,${0.35+0.25*wave(0.002,1)})`,0,30,32,2);
       break;
     }
-    case I: { // Flower — decorative, non-walkable
-      // Fundo de grama (igual ao G)
-      ctx.fillStyle = '#172817'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#1d3e1d';
-      ctx.fillRect(px + (col*7+1)%26, py + (row*11+3)%26, 2, 2);
-      ctx.fillRect(px + (col*13+17)%24, py + (row*7+21)%24, 2, 2);
-      // Caule
-      ctx.fillStyle = '#2a6a1a';
-      ctx.fillRect(px+15, py+20, 2, 10);
-      // Folhinhas
-      ctx.fillStyle = '#225a12';
-      ctx.fillRect(px+10, py+22, 5, 3);
-      ctx.fillRect(px+17, py+25, 5, 3);
-      // Pétalas (animadas — leve pulsação)
-      const fp = 0.85 + 0.15*Math.sin(now*0.002 + col*0.8 + row*0.6);
-      const fc = `rgba(255,100,180,${fp})`;
-      ctx.fillStyle = fc;
-      ctx.fillRect(px+13, py+10, 6, 4); // topo
-      ctx.fillRect(px+13, py+18, 6, 4); // base
-      ctx.fillRect(px+9,  py+14, 4, 6); // esq
-      ctx.fillRect(px+19, py+14, 4, 6); // dir
-      // Centro amarelo
-      const fy = 0.9 + 0.1*Math.sin(now*0.003 + col*0.5 + row*0.7);
-      ctx.fillStyle = `rgba(255,220,0,${fy})`;
-      ctx.fillRect(px+13, py+14, 6, 6);
-      break;
-    }
-    case TC: { // Terminal Computer — objeto interativo
-      // Base/mesa
-      ctx.fillStyle = '#1a1a2e'; ctx.fillRect(px, py, TS, TS);
-      ctx.fillStyle = '#252540'; ctx.fillRect(px+2, py+20, TS-4, 10);
-      // Monitor
-      ctx.fillStyle = '#0a0a18'; ctx.fillRect(px+4, py+3, TS-8, 16);
-      ctx.fillStyle = '#111130'; ctx.fillRect(px+5, py+4, TS-10, 14);
-      // Tela verde (terminal)
-      const tc = 0.7 + 0.3*Math.sin(now*0.003 + col*0.5);
-      ctx.fillStyle = `rgba(0,200,80,${tc*0.15})`;
-      ctx.fillRect(px+5, py+4, TS-10, 14);
-      // Linhas de texto simuladas
-      ctx.fillStyle = `rgba(0,220,80,${tc*0.6})`;
-      ctx.fillRect(px+6,  py+6,  10, 1);
-      ctx.fillRect(px+6,  py+9,  14, 1);
-      ctx.fillRect(px+6,  py+12, 8,  1);
-      // Cursor piscante
-      const blink = Math.sin(now*0.006) > 0;
-      if (blink) {
-        ctx.fillStyle = `rgba(0,255,80,${tc})`;
-        ctx.fillRect(px+6, py+15, 4, 2);
+    case O: if (rnd(c,r,8) < 0.35 && wave(0.005,rnd(c,r,9)*6) > 0.5) f('#5aff7a',4,25,6,2); break;
+    case M: case N: case C: if (rnd(c,r,8) < 0.12) f(`rgba(200,230,255,${0.7*wave(0.003,rnd(c,r,9)*6)})`,14,14,3,3); break;
+    case I: {
+      const petals = ['#ff6ab0','#ffd84a','#a88aff'];
+      for (let i = 0; i < 4; i++) {
+        const x = [6,19,10,22][i], y = [8,5,20,19][i] + (wave(0.002,i*2) > 0.5 ? 1 : 0), col = petals[(i + c) % 3];
+        f('#1c5a28',x+2,y+3,2,6); f('#3a9a40',x+3,y+6,3,2);
+        f(col,x+1,y-1,4,6); f(col,x,y,6,4); f('#fff4b0',x+2,y+1,2,2);
       }
-      // Suporte monitor
-      ctx.fillStyle = '#1e1e38';
-      ctx.fillRect(px+14, py+19, 4, 3);
-      ctx.fillRect(px+10, py+21, 12, 2);
-      // Borda neon pulsante
-      ctx.fillStyle = `rgba(0,255,100,${0.3+0.2*Math.sin(now*0.002)})`;
-      ctx.fillRect(px+4, py+3,   TS-8, 1);
-      ctx.fillRect(px+4, py+18,  TS-8, 1);
-      ctx.fillRect(px+4, py+3,   1, 16);
-      ctx.fillRect(px+TS-5, py+3, 1, 16);
+      break;
+    }
+    case TC: {
+      f('rgba(0,0,0,0.35)',2,27,28,4);
+      f('#6a4a30',2,21,28,5); f('#8a6642',2,21,28,2); f('#4a3220',4,26,3,5); f('#4a3220',25,26,3,5);
+      f('#10101c',4,0,24,19); f('#9aa4bc',5,1,22,17); f('#04200e',7,3,18,12);
+      f('#4aff7a',9,5,8,1); f('#4aff7a',9,8,13,1); f('#4aff7a',9,11,6,1);
+      if (Math.sin(now*0.006) > 0) f('#baffca',17,11,3,2);
+      f('#6a748c',13,18,6,3); f('#d0d8e8',7,22,18,3); f('#8a94ac',9,23,14,1);
       break;
     }
   }
+}
+
+// Objetos altos: desenhados por linha, junto com os personagens
+const bushCache = new Map();
+function tallSprite(m, kind, variant) {
+  const key = m + kind + variant;
+  let s = bushCache.get(key);
+  if (s) return s;
+  const c = makeCanvas(44, 52), g = c.getContext('2d');
+  const leaf = shade(THEMES[m].leaf || '#2f8a42', variant === 1 ? -0.12 : variant === 2 ? 0.1 : 0);
+  const blob = (col, x, y, rx, ry) => { // elipse em pixels
+    for (let j = -ry; j <= ry; j++) {
+      const half = Math.round(rx * Math.sqrt(1 - (j*j)/(ry*ry + 0.5)));
+      box(g, col, x-half, y+j, half*2, 1);
+    }
+  };
+  if (kind === 'tree') {
+    box(g,'#6a4222',18,34,8,15); box(g,'#8a5c30',19,34,3,14); box(g,'#6a4222',15,47,14,3);
+    if (variant === 2) { // pinheiro
+      for (const [y,w] of [[4,8],[13,13],[23,17]])
+        for (let j = 0; j < 17; j++) { const half = Math.round(w*(j+2)/18); box(g, shade(leaf, j > 13 ? -0.3 : 0), 22-half, y+j, half*2, 1); box(g, shade(leaf,0.2), 22-half, y+j, Math.max(2,half/2|0), 1); }
+    } else {
+      blob(shade(leaf,-0.3),22,24,19,15); blob(leaf,22,20,17,15);
+      blob(shade(leaf,0.18),17,15,10,8); blob(shade(leaf,0.35),15,12,5,3);
+      for (let i = 0; i < 14; i++) box(g, shade(leaf, i%2 ? 0.28 : -0.22), 9+(rnd(variant,i,1)*25|0), 10+(rnd(variant,i,2)*22|0), 3, 2);
+      if (variant === 1) for (const [x,y] of [[13,22],[27,16],[24,29]]) { box(g,'#e84a3a',x,y,4,4); box(g,'#ffb0a0',x,y,1,1); }
+    }
+  } else {
+    blob(shade(leaf,-0.2),22,40,15,10); blob(leaf,17,38,9,8); blob(leaf,28,40,9,7);
+    blob(shade(leaf,0.22),18,35,6,4);
+    for (const [x,y] of [[13,41],[27,36],[24,45]]) box(g, variant ? '#ff6a9a' : '#c8e860', x, y, 3, 3);
+  }
+  s = outline(c);
+  bushCache.set(key, s);
+  return s;
+}
+
+function drawTall(map, r, c0, c1, now) {
+  const m = gs.mapId;
+  for (let c = Math.max(0,c0-1); c < Math.min(MC,c1+1); c++) {
+    const id = map.tiles[r][c];
+    const forest = id === W && THEMES[m].border === 'forest';
+    if (id !== T && id !== AR && !forest) continue;
+    const x = c*TS, y = r*TS;
+    drawShadow(x+16, y+29, id === AR ? 13 : 15);
+    const v = rnd(c,r,11)*3 | 0;
+    ctx.drawImage(tallSprite(m, id === AR ? 'bush' : 'tree', id === AR ? v%2 : v), x-6, y-19);
+  }
+}
+
+// Partículas de ambiente (vagalumes na natureza, bits nos mundos digitais)
+function drawAmbient(now) {
+  const th = THEMES[gs.mapId];
+  for (let i = 0; i < 45; i++) {
+    const x = (rnd(i,1,2)*MC*TS + Math.sin(now*0.0006 + i)*22);
+    let y = rnd(i,3,4)*MR*TS;
+    y = th.accent ? (y - now*0.012*(0.5+rnd(i,5,6)) % (MR*TS) + MR*TS) % (MR*TS) : y + Math.cos(now*0.0008 + i*2)*14;
+    ctx.globalAlpha = 0.25 + 0.45*(0.5 + 0.5*Math.sin(now*0.002 + i*3));
+    ctx.fillStyle = th.accent || '#fff6a0';
+    ctx.fillRect(x|0, y|0, 2, 2);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // ── Map Definitions ───────────────────
@@ -1589,6 +1399,7 @@ const gs = {
   screen: 'title',
   mapId: 'cpu',
   px: 2, py: 9,     // player tile position
+  dir: 'down',      // direção que o jogador está olhando
   dialog: null,     // { npc, line }
   fade: 0,          // 0=clear, 1=black
   fading: null,     // { to, tx, ty, phase:'out'|'in' }
@@ -1601,7 +1412,7 @@ const gs = {
   narrationOn: false,
   narrationVolume: 1.0, // 0.0 a 1.0
 };
-const MOVE_DELAY = 150; // ms between tile moves
+const MOVE_DELAY = 220; // ms between tile moves
 
 // ── Narração (Web Speech API) ──────────
 (function () {
@@ -1676,11 +1487,11 @@ function terminalAt(mapId, tx, ty) {
 function getCamera() {
   const vw = CVW / SCALE, vh = CVH / SCALE;
   const maxX = MC * TS - vw, maxY = MR * TS - vh;
-  let cx = gs.px * TS + TS/2 - vw/2;
-  let cy = gs.py * TS + TS/2 - vh/2;
+  let cx = (view.x ?? gs.px * TS) + TS/2 - vw/2;
+  let cy = (view.y ?? gs.py * TS) + TS/2 - vh/2;
   return {
-    x: Math.max(0, Math.min(cx, maxX)),
-    y: Math.max(0, Math.min(cy, maxY)),
+    x: snap(Math.max(0, Math.min(cx, maxX))),
+    y: snap(Math.max(0, Math.min(cy, maxY))),
   };
 }
 
@@ -1750,13 +1561,16 @@ function update(dt, just) {
     else if (held['ArrowDown']  || held['KeyS']) ny++;
 
     if (nx !== gs.px || ny !== gs.py) {
+      gs.dir = nx < gs.px ? 'left' : nx > gs.px ? 'right' : ny < gs.py ? 'up' : 'down';
       if (!npcAt(gs.mapId, nx, ny) && isWalkable(gs.mapId, nx, ny)) {
         gs.px = nx; gs.py = ny;
         gs.moving = true; // ← moveu
         const ex = MAPS[gs.mapId].exits.find(e => e.x === nx && e.y === ny);
         if (ex) startFade(ex.to, ex.tx, ex.ty);
       }
-      gs.moveTimer = 0;
+      // guarda a sobra do tempo para os passos emendarem sem engasgo
+      const sobra = gs.moveTimer - MOVE_DELAY;
+      gs.moveTimer = sobra < 20 ? sobra : 0;
     } else {
       gs.moving = false; // ← parado
     }
@@ -2011,6 +1825,7 @@ function render(now) {
   const cam = getCamera();
 
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.scale(SCALE, SCALE);
   ctx.translate(-cam.x, -cam.y);
  
@@ -2023,11 +1838,15 @@ function render(now) {
     for (let c = c0; c < c1; c++)
       drawTile(map.tiles[r][c], c*TS, r*TS, now);
 
-  // NPCs
-  for (const npc of map.npcs) drawNPC(npc, now);
-
-  // Player
-  drawPlayer(now);
+  // Árvores, NPCs e jogador, de cima para baixo (dá profundidade)
+  const playerRow = Math.round(view.y / TS);
+  for (let r = Math.max(0, r0-1); r < Math.min(MR, r1+1); r++) {
+    drawTall(map, r, c0, c1, now);
+    for (const npc of map.npcs) if (npc.y === r) drawNPC(npc, now);
+    if (r === playerRow) drawPlayer(now);
+  }
+  drawAmbient(now);
+  drawLabels(map, now);
 
   ctx.restore();
 
@@ -2172,52 +1991,343 @@ function drawTitle(now) {
   }
 }
 
+// ── Sprites de personagens (pixel art gerada em código) ──
+const SPR_W = 32, SPR_H = 40;
+const sprCache = new Map();
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  return c;
+}
+function shade(hex, f) { // f < 0 escurece, f > 0 clareia
+  const n = parseInt(hex.slice(1), 16);
+  const ch = s => { const v = (n >> s) & 255; return Math.round(f < 0 ? v*(1+f) : v + (255-v)*f); };
+  return '#' + [16,8,0].map(s => ch(s).toString(16).padStart(2,'0')).join('');
+}
+function box(g, color, x, y, w, h) { g.fillStyle = color; g.fillRect(x, y, w, h); }
+
+// Contorno escuro de 1px em volta de tudo que foi desenhado
+function outline(src) {
+  const w = src.width, h = src.height, out = makeCanvas(w, h), g = out.getContext('2d');
+  const d = src.getContext('2d').getImageData(0, 0, w, h).data;
+  const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y*w+x)*4+3] > 120;
+  g.fillStyle = '#10101c';
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    if (!on(x,y) && (on(x-1,y) || on(x+1,y) || on(x,y-1) || on(x,y+1))) g.fillRect(x, y, 1, 1);
+  g.drawImage(src, 0, 0);
+  return out;
+}
+
+const SKIN = ['#ffd9b0', '#f0bd88', '#d4955f', '#a86b43', '#7a4a2e'];
+
+// Visual de cada personagem
+// s: pele, h: cabelo [estilo, cor], a: acessórios, legs: calça, kind: especial
+const LOOKS = {
+  player:         { s:1, h:['spiky','#6b3a14'], a:['backpack','scarf'], legs:'#2c3e70' },
+  'Prof. CPU':    { s:0, h:['bald','#d8d8e0'], a:['glasses','mustache','coat','chip'] },
+  'Bit o Binário':{ kind:'robot', a:['antenna','binary'] },
+  'Gabi GPU':     { s:2, h:['pony','#c81e4a'], a:['goggles','jacket'] },
+  'Sys Tema':     { s:3, h:['short','#241408'], a:['helmet','vest'] },
+  'Fund Amento':  { s:1, h:['curly','#7a2f6a'], a:['glasses','book'] },
+  'Ramona RAM':   { s:3, h:['bun','#2a1608'], a:['dress','chip'] },
+  'Disco Rígido': { kind:'robot', a:['disc'] },
+  'Cache Flash':  { s:1, h:['spiky','#ffd21e'], a:['goggles','bolt'] },
+  'Vivi Virtual': { s:0, h:['long','#8a4fd0'], a:['witch','dress','stars'] },
+  'Regi Strad':   { s:2, h:['short','#a0123c'], a:['cap','jacket'] },
+  'Web Neto':     { s:2, h:['short','#2a1a10'], a:['headset','globe'] },
+  'Proto Collo':  { s:0, h:['long','#d6247f'], a:['tie','book'] },
+  'Ciber Segura': { s:3, h:['short','#151515'], a:['hood','shield'] },
+  'DB Dana':      { s:1, h:['bun','#0f6a5a'], a:['glasses','disc'] },
+  'Api Olo':      { s:4, h:['curly','#1a0e08'], a:['bowtie','tray'] },
+  'Ada Neural':   { s:0, h:['bun','#5a2a14'], a:['dress','coat','stars'] },
+  'Max Learning': { s:1, h:['spiky','#1c6a9a'], a:['glasses','coat'] },
+  'Lina Syntax':  { s:2, h:['pony','#3a5a0c'], a:['headset','book'] },
+  'Data Dora':    { s:3, h:['curly','#33180a'], a:['glasses','chart'] },
+  'Cloud Nino':   { s:1, h:['curly','#e8f2ff'], a:['scarf','cloud'] },
+  'Quant Rix':    { s:0, h:['spiky','#d8f8ff'], a:['glasses','coat','stars'] },
+  'Bio Teca':     { s:2, h:['pony','#1c5a2c'], a:['coat','leaf','goggles'] },
+  'Print 3D':     { kind:'robot', a:['antenna','cube'] },
+  'Vera AR':      { s:1, h:['long','#3c2478'], a:['visor','jacket'] },
+  'Neuro Link':   { s:4, h:['bald','#222222'], a:['visor','neural'] },
+  'Lingua NLP':   { s:0, h:['long','#e0609a'], a:['headset','bubble','dress'] },
+  'Linus T.':     { s:0, h:['short','#b08a50'], a:['glasses','laptop'] },
+  'Gitzinho':     { s:2, h:['spiky','#222230'], a:['hood','branch'] },
+  'Mozilla Fox':  { kind:'fox', a:[] },
+  'Pito Piton':   { s:1, h:['curly','#274d1c'], a:['cap','snake'] },
+  'Gimpinho':     { s:3, h:['short','#2a2050'], a:['beret','brush'] },
+  'Apache Web':   { s:2, h:['long','#201008'], a:['headset','globe'] },
+  'Compi Lador':  { s:2, h:['short','#5a2800'], a:['helmet','vest','wrench'] },
+  'Inter Preta':  { s:1, h:['bun','#140a06'], a:['headset','bubble','dress'] },
+  'Estruda Dos':  { s:1, h:['short','#14306a'], a:['cap','cube'] },
+  'Recur São':    { s:0, h:['curly','#a81ca8'], a:['stars','scarf'] },
+  'Orien Tado':   { s:3, h:['short','#1c1004'], a:['tie','mustache','cube'] },
+  'Big Ômega':    { s:1, h:['bald','#cccccc'], a:['mustache','coat','chart'] },
+  'Debug Gina':   { s:2, h:['pony','#4a2a0c'], a:['glasses','bug'] },
+  'Algo Ritmo':   { s:4, h:['curly','#3a1466'], a:['headset','note'] },
+  'Graf Teoria':  { s:1, h:['long','#4a2490'], a:['glasses','neural'] },
+  'Dist Ribuí':   { s:3, h:['spiky','#0c4a66'], a:['headset','cube'] },
+  'Para Lelo':    { s:0, h:['spiky','#c05a00'], a:['goggles','bolt'] },
+  'Cripto Graf':  { s:2, h:['short','#063a28'], a:['hood','key'] },
+  'Eng Software': { s:1, h:['short','#5a3a10'], a:['helmet','vest','laptop'] },
+  'Robô Tica':    { kind:'robot', a:['antenna','wrench'] },
+  'Teoria Comp':  { s:0, h:['bald','#e0e0e0'], a:['glasses','mustache','book'] },
+  'Visão Comp':   { s:3, h:['bun','#6a2c0c'], a:['visor','camera'] },
+  'Dado Base':    { kind:'robot', a:['disc'] },
+  'Comp Grafi':   { s:1, h:['pony','#8a2ab0'], a:['beret','brush'] },
+};
+
+// Item temático segurado na mão (ou flutuando ao lado)
+function drawItem(g, a, c) {
+  const x = 23, y = 24;
+  switch (a) {
+    case 'book':   box(g,'#b3402e',x,y,7,8); box(g,'#f4ecd8',x+1,y+1,5,1); box(g,'#ffd86a',x+2,y+3,3,2); break;
+    case 'laptop': box(g,'#aab4c4',x,y,8,6); box(g,'#123048',x+1,y+1,6,4); box(g,'#4affb0',x+2,y+2,3,1); box(g,'#7a8496',x-1,y+6,9,2); break;
+    case 'chip':   box(g,'#1c6a48',x+1,y,6,6); box(g,'#8affc8',x+3,y+2,2,2); for(let i=0;i<3;i++){box(g,'#e8d070',x,y+i*2,1,1);box(g,'#e8d070',x+7,y+i*2,1,1);} break;
+    case 'disc':   box(g,'#d8e4f4',x+2,y,4,8); box(g,'#d8e4f4',x,y+2,8,4); box(g,'#d8e4f4',x+1,y+1,6,6); box(g,'#4a90d0',x+3,y+3,2,2); break;
+    case 'globe':  box(g,'#2a7ad8',x+1,y,6,8); box(g,'#2a7ad8',x,y+1,8,6); box(g,'#4ad870',x+2,y+2,3,2); box(g,'#4ad870',x+4,y+5,2,2); break;
+    case 'shield': box(g,'#e8e8f0',x,y,8,5); box(g,'#e8e8f0',x+1,y+5,6,2); box(g,'#e8e8f0',x+3,y+7,2,2); box(g,'#2aa870',x+2,y+2,4,3); break;
+    case 'tray':   box(g,'#d0d8e0',x-1,y+4,9,2); box(g,'#ffcc4a',x+1,y+1,5,3); break;
+    case 'chart':  box(g,'#f0f0f8',x,y,8,8); box(g,'#e0503a',x+1,y+5,1,2); box(g,'#3a90e0',x+3,y+3,1,4); box(g,'#3ac070',x+5,y+1,2,6); break;
+    case 'cloud':  box(g,'#ffffff',x,y-12,8,4); box(g,'#ffffff',x+2,y-14,4,2); break;
+    case 'leaf':   box(g,'#4ad060',x+2,y,5,3); box(g,'#2a9840',x,y+3,5,3); box(g,'#7a5a2a',x,y+6,1,3); break;
+    case 'cube':   box(g,'#ffd86a',x+1,y+1,6,2); box(g,'#e09030',x+1,y+3,3,5); box(g,'#b06820',x+4,y+3,3,5); break;
+    case 'bubble': box(g,'#ffffff',x,y-16,8,6); box(g,'#ffffff',x+1,y-10,2,2); box(g,'#444466',x+1,y-14,1,2); box(g,'#444466',x+3,y-14,1,2); box(g,'#444466',x+5,y-14,1,2); break;
+    case 'branch': box(g,'#f06040',x+2,y,2,9); box(g,'#f06040',x+4,y+3,3,2); box(g,'#ffe0d0',x+1,y-1,4,3); box(g,'#ffe0d0',x+5,y+2,3,3); break;
+    case 'snake':  box(g,'#6ac83a',x,y+6,8,2); box(g,'#6ac83a',x+6,y+3,2,3); box(g,'#6ac83a',x+2,y+2,6,2); box(g,'#6ac83a',x+1,y-1,3,3); box(g,'#101010',x+2,y,1,1); break;
+    case 'brush':  box(g,'#a87438',x+3,y+2,2,8); box(g,'#c8c8d0',x+2,y,4,2); box(g,'#ff4a90',x+2,y-3,4,3); break;
+    case 'wrench': box(g,'#c0c8d8',x+3,y+2,2,8); box(g,'#c0c8d8',x+1,y-1,2,4); box(g,'#c0c8d8',x+5,y-1,2,4); box(g,'#c0c8d8',x+2,y+2,4,2); break;
+    case 'bug':    box(g,'#e04a3a',x+1,y+2,6,5); box(g,'#201010',x+3,y,2,2); box(g,'#201010',x+4,y+2,1,5); box(g,'#201010',x,y+3,1,1); box(g,'#201010',x+7,y+3,1,1); box(g,'#201010',x,y+6,1,1); box(g,'#201010',x+7,y+6,1,1); break;
+    case 'note':   box(g,'#ffe060',x+4,y,2,7); box(g,'#ffe060',x+6,y,2,2); box(g,'#ffe060',x+1,y+5,4,3); break;
+    case 'key':    box(g,'#ffd040',x+1,y,5,5); box(g,'#604800',x+3,y+2,1,1); box(g,'#ffd040',x+3,y+5,2,5); box(g,'#ffd040',x+5,y+7,2,1); break;
+    case 'camera': box(g,'#30303c',x,y+1,8,6); box(g,'#30303c',x+1,y,3,1); box(g,'#6ad0ff',x+3,y+2,3,3); break;
+    case 'bolt':   box(g,'#ffe84a',x+4,y-1,3,4); box(g,'#ffe84a',x+2,y+3,4,2); box(g,'#ffe84a',x+2,y+5,2,4); break;
+    case 'neural': box(g,'#ff9af0',x,y,2,2); box(g,'#ff9af0',x+6,y+2,2,2); box(g,'#ff9af0',x+2,y+7,2,2); box(g,'#b060c0',x+2,y+1,4,1); box(g,'#b060c0',x+2,y+3,1,4); break;
+    case 'stars':  box(g,'#fff4a0',x+4,y-12,1,5); box(g,'#fff4a0',x+2,y-10,5,1); box(g,'#fff4a0',3,28,1,3); box(g,'#fff4a0',2,29,3,1); break;
+  }
+}
+
+// dir: 'down' | 'up' | 'left' | 'right' ; frame: 0 parado, 1 e 2 passos
+function buildSprite(look, color, hatColor, dir, frame, blink) {
+  const c = makeCanvas(SPR_W, SPR_H), g = c.getContext('2d');
+  const has = a => look.a.includes(a);
+  const side = dir === 'left' || dir === 'right', back = dir === 'up';
+  const fox = look.kind === 'fox', robot = look.kind === 'robot';
+  const skin = fox ? '#f07a24' : SKIN[look.s ?? 1];
+  const shirt = color, dark = shade(color, -0.35), light = shade(color, 0.3);
+  const legs = look.legs || shade(hatColor, -0.35);
+  const l1 = frame === 1 ? 2 : 0, l2 = frame === 2 ? 2 : 0;
+  const step = frame ? 1 : 0;
+
+  // Cauda
+  if (fox) { box(g,'#f07a24',2,25,7,7); box(g,'#f07a24',1,21,5,6); box(g,'#fff2e0',1,19,4,4); }
+
+  // Pernas e pés
+  if (side) {
+    const spread = frame === 1 ? 3 : 0;
+    box(g, shade(legs,-0.25), 13+spread, 31, 5, 6-l2); box(g, legs, 13-spread+1, 31, 5, 6-l2);
+    box(g, '#2a1c18', 13+spread, 36-l2, 6, 2); box(g, '#3a2822', 13-spread, 36-l2, 6, 2);
+  } else {
+    box(g, legs, 10, 31, 5, 6-l1); box(g, legs, 17, 31, 5, 6-l2);
+    box(g, '#33221c', 9, 36-l1, 6, 2);  box(g, '#33221c', 17, 36-l2, 6, 2);
+  }
+
+  // Tronco
+  const bx = side ? 11 : 9, bw = side ? 11 : 14;
+  box(g, shirt, bx, 22, bw, 10);
+  box(g, light, bx+1, 22, 3, 8);
+  box(g, dark, bx+bw-3, 23, 3, 9);
+  box(g, dark, bx, 30, bw, 2);
+  if (has('dress')) { box(g, shirt, bx-1, 30, bw+2, 3); box(g, shirt, bx-2, 33, bw+4, 2); box(g, light, bx-2, 34, bw+4, 1); }
+  if (has('coat')) {
+    box(g,'#eef0fa',bx,22,bw,12);
+    box(g,'#c4c8dc',bx+bw-3,23,3,11);
+    if (!back) box(g,shirt,side?(dir==='right'?18:11):14,22,4,11);
+  }
+  if (has('vest'))   { box(g,'#ffc928',bx,23,4,8); box(g,'#ffc928',bx+bw-4,23,4,8); box(g,'#fff6c0',bx,27,4,1); box(g,'#fff6c0',bx+bw-4,27,4,1); }
+  if (has('jacket')) { box(g,'#2c2c40',bx,22,4,10); box(g,'#2c2c40',bx+bw-4,22,4,10); }
+  if (!back && !side) {
+    if (has('tie'))    { box(g,'#ffffff',13,22,6,2); box(g,'#c02838',15,23,2,7); }
+    if (has('bowtie')) { box(g,'#ffffff',13,22,6,2); box(g,'#202030',12,23,3,3); box(g,'#202030',17,23,3,3); box(g,'#202030',15,24,2,1); }
+    if (has('binary')) { box(g,'#e8fff0',12,25,1,4); box(g,'#e8fff0',15,25,3,4); box(g,shirt,16,26,1,2); box(g,'#e8fff0',20,25,1,4); }
+    if (has('chip') && robot === false) box(g,'#ffe070',18,25,3,3);
+  }
+  if (has('scarf')) { box(g,'#e8483c',bx+1,21,bw-2,3); if (!back) box(g,'#c02c28',bx+2,23,3,5+step); else box(g,'#c02c28',bx+4,23,3,6+step); }
+
+  // Braços
+  const armA = frame === 1 ? 1 : frame === 2 ? -1 : 0;
+  if (side) {
+    box(g, dark, 14+armA*2, 23, 4, 7); box(g, skin, 14+armA*2, 29, 4, 3);
+  } else {
+    box(g, has('coat') ? '#dde0ee' : dark, 6, 23+armA, 3, 7); box(g, skin, 6, 30+armA, 3, 2);
+    box(g, has('coat') ? '#dde0ee' : dark, 23, 23-armA, 3, 7); box(g, skin, 23, 30-armA, 3, 2);
+  }
+  if (has('backpack')) {
+    if (back) { box(g,'#8a5a2c',10,22,12,10); box(g,'#aa7438',11,23,10,3); box(g,'#ffd86a',15,26,2,2); }
+    else if (side) { const x = dir==='right'?7:21; box(g,'#8a5a2c',x,22,4,9); }
+    else { box(g,'#8a5a2c',10,22,2,7); box(g,'#8a5a2c',20,22,2,7); }
+  }
+
+  // Cabeça
+  if (robot) {
+    box(g,'#b8c4d8',7,6,18,15); box(g,'#e4ecf8',8,7,16,2); box(g,'#7c88a0',7,19,18,2);
+    box(g,hatColor,5,10,2,6); box(g,hatColor,25,10,2,6);
+    if (!back) {
+      const fx = dir === 'left' ? 8 : dir === 'right' ? 12 : 9, fw = side ? 12 : 14;
+      box(g,'#101828',fx,10,fw,8);
+      const eh = blink ? 1 : 3;
+      box(g,light,fx+2,12,3,eh); if (!side) box(g,light,fx+9,12,3,eh); else box(g,light,fx+7,12,3,eh);
+      box(g,light,fx+4,16,fw-8,1);
+    } else { box(g,'#7c88a0',11,10,10,2); box(g,'#7c88a0',11,14,10,2); }
+    box(g,shirt,10,4,12,2);
+  } else {
+    box(g, skin, 9, 7, 14, 14); box(g, skin, 8, 9, 16, 10);
+    box(g, shade(skin,-0.18), 10, 20, 12, 1);
+    // Orelhas
+    if (fox) {
+      box(g,'#f07a24',7,2,5,7); box(g,'#f07a24',20,2,5,7); box(g,'#3a1c0c',8,3,2,3); box(g,'#3a1c0c',22,3,2,3);
+      if (!back) { box(g,'#fff2e0',side?(dir==='right'?16:6):10,16,side?10:12,5); }
+    }
+    // Rosto
+    if (!back) {
+      const eyes = dir === 'left' ? [10,15] : dir === 'right' ? [15,20] : [11,18];
+      for (const ex of eyes) {
+        if (blink) box(g,'#2a1a14',ex,15,3,1);
+        else { box(g,'#2a1a14',ex,13,3,4); box(g,'#ffffff',ex,13,1,1); }
+      }
+      if (!side) { box(g,'#f08c80',9,17,2,1); box(g,'#f08c80',21,17,2,1); box(g,'#7a3c30',14,18,4,1); }
+      else box(g,'#7a3c30',dir==='left'?11:18,18,3,1);
+      if (fox) box(g,'#201008',dir==='left'?7:dir==='right'?23:15,16,2,2);
+    }
+    // Cabelo
+    if (!fox) {
+      const [style, hc] = look.h, hl = shade(hc, 0.28);
+      if (style !== 'bald') {
+        box(g,hc,9,5,14,5); box(g,hc,8,7,16,4); box(g,hl,11,6,6,1);
+        if (back) box(g,hc,8,9,16,10);
+        else if (side) box(g,hc,dir==='right'?8:18,9,6,8);
+        else { box(g,hc,8,9,2,5); box(g,hc,22,9,2,5); box(g,hc,10,10,5,2); }
+      }
+      if (style === 'bald') { box(g,hc,8,11,2,6); box(g,hc,22,11,2,6); if (back) box(g,hc,8,14,16,5); box(g,shade(skin,0.35),12,8,4,2); }
+      if (style === 'spiky') { for (const [x,h] of [[9,3],[13,5],[17,4],[21,2]]) box(g,hc,x,5-h,3,h); }
+      if (style === 'curly') { for (const [x,y] of [[7,5],[10,3],[14,2],[18,3],[22,5],[6,9],[23,9]]) box(g,hc,x,y,4,4); }
+      if (style === 'long')  { if (back) box(g,hc,8,16,16,10); else if (side) box(g,hc,dir==='right'?7:20,12,5,14); else { box(g,hc,6,10,3,15); box(g,hc,23,10,3,15); } }
+      if (style === 'bun')   { box(g,hc,13,1,7,5); box(g,hl,14,2,3,1); }
+      if (style === 'pony')  { const x = dir==='right'?4:dir==='left'?23:23; if (back) box(g,hc,13,18,6,9); else { box(g,hc,x,9,5,6); box(g,hc,x+1,15,3,6); } box(g,'#ffe060',back?13:x,back?17:9,back?6:3,2); }
+    }
+  }
+
+  // Chapéus e acessórios de cabeça
+  const hat = hatColor, hatL = shade(hatColor, 0.3);
+  if (has('cap'))    { box(g,hat,8,4,16,5); box(g,hatL,11,3,10,2); if (!back) box(g,hat,dir==='left'?4:dir==='right'?20:9,8,side?8:14,2); }
+  if (has('helmet')) { box(g,'#ffc928',9,2,14,6); box(g,'#ffc928',8,5,16,3); box(g,'#d89a10',6,8,20,2); box(g,'#fff09a',12,3,4,2); }
+  if (has('witch'))  { box(g,hat,5,7,22,3); box(g,hat,10,4,12,3); box(g,hat,13,1,7,3); box(g,hat,16,0,6,2); box(g,'#ffe060',10,6,12,1); }
+  if (has('beret'))  { box(g,hat,7,3,17,5); box(g,hatL,10,3,7,2); box(g,hat,16,1,2,2); }
+  if (has('hood'))   { box(g,hat,7,3,18,6); box(g,hat,6,7,3,15); box(g,hat,23,7,3,15); box(g,hatL,10,4,8,1); if (back) box(g,hat,7,6,18,16); }
+  if (has('headset')){ box(g,'#262638',9,3,14,2); box(g,'#262638',7,4,3,8); box(g,'#262638',22,4,3,8); box(g,light,6,11,4,6); box(g,light,22,11,4,6); if (!back) box(g,'#262638',9,19,5,1); }
+  if (has('antenna')){ box(g,'#7c88a0',15,1,2,4); box(g,'#ff5a4a',14,0,4,3); }
+  if (!back) {
+    const gx = dir === 'left' ? -1 : dir === 'right' ? 4 : 1;
+    const lens = side ? (dir==='left'?[9,14]:[14,19]) : [10,17];
+    if (has('glasses')) { for (const x of lens) { box(g,'#262638',x,12,5,1); box(g,'#262638',x,17,5,1); box(g,'#262638',x,12,1,6); box(g,'#262638',x+4,12,1,6); } box(g,'#262638',lens[0]+5,14,lens[1]-lens[0]-5,1); }
+    if (has('goggles')) { box(g,'#3a3a48',8,8,16,2); for (const x of lens) { box(g,'#c8d0e0',x,7,5,5); box(g,'#4ad8ff',x+1,8,3,3); } }
+    if (has('visor'))   { box(g,'#20203a',8+gx-1,12,16,5); box(g,'#4af0ff',9+gx-1,13,14,2); box(g,'#ffffff',10+gx,13,3,1); }
+    if (has('mustache') && !fox) { box(g,look.h[1],side?(dir==='left'?9:17):12,17,side?6:8,2); }
+  }
+
+  if (dir === 'down') for (const a of look.a) drawItem(g, a, color);
+  return outline(c);
+}
+
+function getSprite(name, color, hat, dir, frame, blink) {
+  const key = [name, dir, frame, blink ? 1 : 0].join('|');
+  let s = sprCache.get(key);
+  if (!s) {
+    const look = LOOKS[name] || { s:1, h:['short','#3a2210'], a:[] };
+    if (dir === 'left') { // esquerda é o espelho exato da direita
+      s = makeCanvas(SPR_W, SPR_H);
+      const g = s.getContext('2d');
+      g.translate(SPR_W, 0); g.scale(-1, 1);
+      g.drawImage(getSprite(name, color, hat, 'right', frame, blink), 0, 0);
+    } else s = buildSprite(look, color, hat, dir, frame, blink);
+    sprCache.set(key, s);
+  }
+  return s;
+}
+
+function drawShadow(x, y, r) {
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.beginPath(); ctx.ellipse(x, y, r, r*0.36, 0, 0, Math.PI*2); ctx.fill();
+}
+
+// Alinha ao pixel da tela: câmera e jogador usam a mesma regra (evita tremor)
+const snap = v => Math.round(v * SCALE) / SCALE;
+
+// Posição visual do jogador (desliza entre os tiles)
+const view = { x: null, y: null, map: null, walking: false, idle: 999 };
+const STEP_MS = 140; // duração de cada quadro do passo (maior = mais lento)
+function updateView(dt) {
+  const tx = gs.px * TS, ty = gs.py * TS;
+  if (view.map !== gs.mapId || Math.abs(tx - view.x) > TS*1.8 || Math.abs(ty - view.y) > TS*1.8) {
+    view.map = gs.mapId; view.x = tx; view.y = ty;
+  }
+  const max = dt * TS / MOVE_DELAY;
+  const dx = tx - view.x, dy = ty - view.y;
+  view.walking = dx !== 0 || dy !== 0;
+  view.x += Math.max(-max, Math.min(max, dx));
+  view.y += Math.max(-max, Math.min(max, dy));
+  view.idle = view.walking ? 0 : view.idle + dt;
+}
+
 // ── Player Drawing ────────────────────
 function drawPlayer(now) {
-  const px = gs.px * TS, py = gs.py * TS;
-  const bob = Math.sin(now * 0.005) * 1.2;
+  const px = snap(view.x), py = snap(view.y);
+  const moving = view.idle < 80;
+  const frame = moving ? [1,0,2,0][Math.floor(now / STEP_MS) % 4] : 0;
+  drawShadow(px+16, py+29, 10);
+  ctx.drawImage(getSprite('player', '#3f7ae0', '#2c4c90', gs.dir, frame, now % 3600 < 130), px, py-8);
+}
 
-  // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(px+16, py+29, 8, 3, 0, 0, Math.PI*2); ctx.fill();
+// ── NPC Drawing ───────────────────────
+function npcDir(npc) {
+  const dx = gs.px - npc.x, dy = gs.py - npc.y;
+  if (Math.abs(dx) > 2 || Math.abs(dy) > 2) return 'down';
+  if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+  return dy < 0 ? 'up' : 'down';
+}
+function drawNPC(npc, now) {
+  const px = npc.x * TS, py = npc.y * TS;
+  const bob = Math.sin(now * 0.003 + npc.x * 0.7 + npc.y) > 0.3 ? -1 : 0;
+  const blink = (now + npc.x * 517 + npc.y * 291) % 4100 < 130;
+  drawShadow(px+16, py+29, 10);
+  ctx.drawImage(getSprite(npc.name, npc.color, npc.hat, npcDir(npc), 0, blink), px, py-8+bob);
+}
 
-  // Body
-  ctx.fillStyle = '#3366cc';
-  ctx.fillRect(px+9, py+10+bob, 14, 14);
-
-  // Head
-  ctx.fillStyle = '#f0c070';
-  ctx.fillRect(px+10, py+2+bob, 12, 12);
-
-  // Hair
-  ctx.fillStyle = '#553300';
-  ctx.fillRect(px+10, py+1+bob, 12, 5);
-
-  // Eyes
-  ctx.fillStyle = '#2a1a0a';
-  ctx.fillRect(px+13, py+7+bob, 2, 2);
-  ctx.fillRect(px+17, py+7+bob, 2, 2);
-
-  // Legs (animated)
-  const leg = gs.moving ? Math.sin(now * 0.012) * 2 : 0;
-  ctx.fillStyle = '#224488';
-  ctx.fillRect(px+10, py+24+bob, 5, 5 + leg);
-  ctx.fillRect(px+17, py+24+bob, 5, 5 - leg);
-
-  // [E] prompt when near NPC
-  const dirs = [
-    {x:gs.px-1,y:gs.py},  {x:gs.px+1,y:gs.py},
-    {x:gs.px,y:gs.py-1},  {x:gs.px,y:gs.py+1},
-    {x:gs.px-1,y:gs.py-1},{x:gs.px+1,y:gs.py-1},
-    {x:gs.px-1,y:gs.py+1},{x:gs.px+1,y:gs.py+1},
-  ];
-  const nearInteract = dirs.some(d => npcAt(gs.mapId, d.x, d.y) || terminalAt(gs.mapId, d.x, d.y));
-  if (nearInteract) {
-    const p = 0.5 + 0.5*Math.sin(now * 0.004);
-    ctx.fillStyle = `rgba(0,255,180,${p})`;
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('[E]', px+16, py+1+bob);
+// Nomes e avisos ficam por cima de árvores e prédios
+function drawLabels(map, now) {
+  ctx.textAlign = 'center';
+  for (const npc of map.npcs) {
+    const px = npc.x * TS, py = npc.y * TS;
+    const learned = gs.learned.has(npc.topic);
+    ctx.font = '9px monospace';
+    const label = (learned ? '✓ ' : '') + npc.name;
+    const tw = ctx.measureText(label).width;
+    const bx = px+16-tw/2-5, by = py-23, bw = tw+10, bh = 13;
+    // some quase todo quando cobriria o jogador (logo acima do NPC)
+    ctx.globalAlpha = gs.py === npc.y - 1 && Math.abs(gs.px - npc.x) <= 1 ? 0.25 : 1;
+    ctx.fillStyle = 'rgba(5,5,20,0.82)';
+    roundRect(ctx, bx, by, bw, bh, 3); ctx.fill();
+    ctx.strokeStyle = learned ? '#00ffcc' : npc.color; ctx.lineWidth = 1;
+    roundRect(ctx, bx, by, bw, bh, 3); ctx.stroke();
+    ctx.fillStyle = learned ? '#00ffcc' : '#f0f0ff';
+    ctx.fillText(label, px+16, py-13.5);
+    ctx.globalAlpha = 1;
+  }
+  const near = [-1,0,1].some(dx => [-1,0,1].some(dy =>
+    npcAt(gs.mapId, gs.px+dx, gs.py+dy) || terminalAt(gs.mapId, gs.px+dx, gs.py+dy)));
+  if (near) {
+    const x = snap(view.x)+16, y = snap(view.y) - 20 + Math.sin(now*0.006)*1.5;
+    ctx.fillStyle = '#00ffbb'; roundRect(ctx, x-8, y, 16, 12, 3); ctx.fill();
+    ctx.fillStyle = '#04140e'; ctx.font = 'bold 10px monospace'; ctx.fillText('E', x, y+9.5);
   }
 }
 
@@ -2304,51 +2414,6 @@ function drawTerminal(now) {
   ctx.fillText(promptTxt + gs.terminal.input + cursor, bx+10, inputY + 2);
 }
 
-// ── NPC Drawing ───────────────────────
-function drawNPC(npc, now) {
-  const px = npc.x * TS, py = npc.y * TS;
-  const bob = Math.sin(now * 0.002 + npc.x * 0.7) * 1.2;
-  const learned = gs.learned.has(npc.topic);
-
-  // Shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath(); ctx.ellipse(px+16, py+30, 8, 3, 0, 0, Math.PI*2); ctx.fill();
-
-  // Body
-  ctx.fillStyle = npc.color;
-  ctx.fillRect(px+9, py+13+bob, 14, 14);
-
-  // Head
-  ctx.fillStyle = '#f0c070';
-  ctx.fillRect(px+10, py+5+bob, 12, 12);
-
-  // Hat (brim + crown)
-  ctx.fillStyle = npc.hat;
-  ctx.fillRect(px+7, py+3+bob, 18, 4);
-  ctx.fillRect(px+10, py-1+bob, 12, 5);
-
-  // Eyes
-  ctx.fillStyle = '#2a1a0a';
-  ctx.fillRect(px+13, py+9+bob, 2, 2);
-  ctx.fillRect(px+17, py+9+bob, 2, 2);
-  // Smile
-  ctx.fillStyle = '#2a1a0a';
-  ctx.fillRect(px+13, py+13+bob, 6, 1);
-
-  // Name tag bubble
-  ctx.font = '9px monospace';
-  ctx.textAlign = 'center';
-  const tw = ctx.measureText(npc.name).width;
-  const bx = px+16-tw/2-5, by = py-19, bw = tw+10, bh = 14;
-  ctx.fillStyle = 'rgba(5,5,20,0.85)';
-  roundRect(ctx, bx, by, bw, bh, 2); ctx.fill();
-  ctx.strokeStyle = learned ? '#00ffcc' : npc.color;
-  ctx.lineWidth = 1;
-  roundRect(ctx, bx, by, bw, bh, 2); ctx.stroke();
-  ctx.fillStyle = learned ? '#00ffcc' : '#e8e8ff';
-  ctx.fillText(npc.name, px+16, py-8.5);
-}
-
 // ── HUD Drawing ───────────────────────
 function drawHUD(map, now) {
   // Top gradient bar
@@ -2407,11 +2472,9 @@ function drawDialog(dlg, now) {
   const ax=bx+10, ay=by+10;
   ctx.fillStyle='rgba(255,255,255,0.04)';
   roundRect(ctx,ax,ay,58,58,4); ctx.fill();
-  // draw tiny NPC portrait
-  ctx.fillStyle=npc.color; ctx.fillRect(ax+16,ay+31,25,18);
-  ctx.fillStyle='#f0c070'; ctx.fillRect(ax+18,ay+15,21,20);
-  ctx.fillStyle=npc.hat; ctx.fillRect(ax+14,ay+12,28,5); ctx.fillRect(ax+17,ay+8,22,6);
-  ctx.fillStyle='#2a1a0a'; ctx.fillRect(ax+22,ay+20,3,3); ctx.fillRect(ax+32,ay+20,3,3);
+  // retrato: o próprio sprite ampliado
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(getSprite(npc.name, npc.color, npc.hat, 'down', 0, now % 3800 < 130), 2, 0, 29, 29, ax, ay, 58, 58);
 
   // Name + topic
   ctx.textAlign='left'; ctx.font='bold 15px monospace';
@@ -2488,6 +2551,7 @@ function loop(ts) {
   newk.clear();
 
   update(dt, just);
+  updateView(dt);
   render(ts);
 
   requestAnimationFrame(loop);
