@@ -339,7 +339,7 @@ function paintWall(g, m, c, r) {
     for (const [x,y] of [[2,4],[28,4],[2,27],[28,27]]) box(g, shade(w,0.45), x, y, 2, 2);
     for (let y = 10; y < 22; y += 4) box(g, shade(w,-0.4), 7, y, 18, 2);
   }
-  if (below) { box(g,'rgba(0,0,0,0.45)',0,27,32,5); if (th.accent) box(g,th.accent,0,25,32,2); }
+  if (below) box(g,'rgba(0,0,0,0.45)',0,27,32,5); // só a sombra, sem linha colorida
 }
 
 function paintTower(g, m, c, r) {
