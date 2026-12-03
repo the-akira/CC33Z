@@ -127,8 +127,8 @@
   <label for="scaleSelect">ZOOM:</label>
   <select id="scaleSelect" onchange="SCALE = parseFloat(this.value)">
     <option value="1">100%</option>
-    <option value="1.5" selected>150%</option>
-    <option value="2">200%</option>
+    <option value="1.5">150%</option>
+    <option value="2" selected>200%</option>
     <option value="2.5">250%</option>
   </select>
   <button id="indexBtn" onclick="openIndex()">Página Inicial</button>
@@ -163,7 +163,7 @@
 // ═══════════════════════════════════════
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-let SCALE = 1.5;
+let SCALE = 2;
 const CVW = 640, CVH = 480;
 const TS = 32;          // tile size px
 const MC = 25, MR = 18; // map cols, rows
@@ -323,7 +323,7 @@ function paintBuilding(g, m, c, r) {
 function paintWall(g, m, c, r) {
   const th = THEMES[m];
   if (th.border === 'forest') { groundGrass(g, th, c, r); return; }
-  const w = th.wall, below = mapTile(m,c,r+1) !== W;
+  const w = th.wall;
   box(g, shade(w,-0.45), 0, 0, 32, 32);
   if (th.border === 'stone') {
     for (let row = 0; row < 4; row++) {
@@ -339,7 +339,6 @@ function paintWall(g, m, c, r) {
     for (const [x,y] of [[2,4],[28,4],[2,27],[28,27]]) box(g, shade(w,0.45), x, y, 2, 2);
     for (let y = 10; y < 22; y += 4) box(g, shade(w,-0.4), 7, y, 18, 2);
   }
-  if (below) box(g,'rgba(0,0,0,0.45)',0,27,32,5); // só a sombra, sem linha colorida
 }
 
 function paintTower(g, m, c, r) {
@@ -369,8 +368,6 @@ function staticTile(m, id, c, r) {
       groundFor(g, m, baseUnder(m,c,r), c, r); break;
     default: groundFor(g, m, id, c, r);
   }
-  // Sombra projetada por paredes e construções acima
-  if (WALKABLE.has(id) && [B,W,S].includes(mapTile(m,c,r-1)) && THEMES[m].border !== 'forest') box(g,'rgba(0,0,0,0.28)',0,0,32,5);
   tileCache.set(key, t);
   return t;
 }
@@ -2207,7 +2204,7 @@ function buildSprite(look, color, hatColor, dir, frame, blink) {
         else if (side) box(g,hc,dir==='right'?8:18,9,6,8);
         else { box(g,hc,8,9,2,5); box(g,hc,22,9,2,5); box(g,hc,10,10,5,2); }
       }
-      if (style === 'bald') { box(g,hc,8,11,2,6); box(g,hc,22,11,2,6); if (back) box(g,hc,8,14,16,5); box(g,shade(skin,0.35),12,8,4,2); }
+      if (style === 'bald') { box(g,hc,8,11,2,6); if (!side) box(g,hc,22,11,2,6); if (back) box(g,hc,8,14,16,5); box(g,shade(skin,0.35),12,8,4,2); }
       if (style === 'spiky') { for (const [x,h] of [[9,3],[13,5],[17,4],[21,2]]) box(g,hc,x,5-h,3,h); }
       if (style === 'curly') { for (const [x,y] of [[7,5],[10,3],[14,2],[18,3],[22,5],[6,9],[23,9]]) box(g,hc,x,y,4,4); }
       if (style === 'long')  { if (back) box(g,hc,8,16,16,10); else if (side) box(g,hc,dir==='right'?7:20,12,5,14); else { box(g,hc,6,10,3,15); box(g,hc,23,10,3,15); } }
@@ -2223,7 +2220,7 @@ function buildSprite(look, color, hatColor, dir, frame, blink) {
   if (has('witch'))  { box(g,hat,5,7,22,3); box(g,hat,10,4,12,3); box(g,hat,13,1,7,3); box(g,hat,16,0,6,2); box(g,'#ffe060',10,6,12,1); }
   if (has('beret'))  { box(g,hat,7,3,17,5); box(g,hatL,10,3,7,2); box(g,hat,16,1,2,2); }
   if (has('hood'))   { box(g,hat,7,3,18,6); box(g,hat,6,7,3,15); box(g,hat,23,7,3,15); box(g,hatL,10,4,8,1); if (back) box(g,hat,7,6,18,16); }
-  if (has('headset')){ box(g,'#262638',9,3,14,2); box(g,'#262638',7,4,3,8); box(g,'#262638',22,4,3,8); box(g,light,6,11,4,6); box(g,light,22,11,4,6); if (!back) box(g,'#262638',9,19,5,1); }
+  if (has('headset')){ box(g,'#262638',9,3,14,2); box(g,'#262638',7,4,3,8); box(g,'#262638',22,4,3,8); box(g,light,6,11,4,6); box(g,light,side?23:22,11,side?3:4,6); if (!back) box(g,'#262638',9,19,5,1); }
   if (has('antenna')){ box(g,'#7c88a0',15,1,2,4); box(g,'#ff5a4a',14,0,4,3); }
   if (!back) {
     const gx = dir === 'left' ? -1 : dir === 'right' ? 4 : 1;
