@@ -381,15 +381,24 @@ function drawTile(id, px, py, now) {
   switch (id) {
     case A: {
       f(`rgba(80,170,230,${0.12 + 0.16*wave(0.0012,0)})`, 0,0,32,32);
-      const s = (now*0.006 + c*9 + r*17) % 32 | 0;
-      f('rgba(200,240,255,0.55)', s, 8, Math.min(9,32-s), 2);
-      f('rgba(200,240,255,0.35)', 31-s, 22, Math.min(7,s+1), 2);
-      // margens
       const land = (dx,dy) => mapTile(m,c+dx,r+dy) !== A;
-      if (land(0,-1)) { f('#6a5436',0,0,32,6); f('#bfa874',0,0,32,3); f('rgba(255,255,255,0.5)',0,6,32,1); }
-      if (land(0,1))  { f('#bfa874',0,28,32,4); f('rgba(255,255,255,0.45)',0,27,32,1); }
-      if (land(-1,0)) { f('#bfa874',0,0,4,32); f('rgba(255,255,255,0.45)',4,0,1,32); }
-      if (land(1,0))  { f('#bfa874',28,0,4,32); f('rgba(255,255,255,0.45)',27,0,1,32); }
+      // águas que se mexem: nas bordas com terra, ficam rente à linha clara da margem (x=4 e x=27)
+      const wl = land(-1,0) ? 5 : 0, wr = land(1,0) ? 27 : 32;
+      const streak = (fill, x, y, w, h) => {
+        const x0 = Math.max(x, wl), x1 = Math.min(x + w, wr);
+        if (x1 > x0) f(fill, x0, y, x1 - x0, h);
+      };
+      const s = (now*0.006 + c*9 + r*17) % 32 | 0;
+      streak('rgba(200,240,255,0.55)', s, land(0,-1) ? 10 : 8, Math.min(9,32-s), 2); // 1ª linha: mais baixo no tile do topo
+      streak('rgba(200,240,255,0.35)', 31-s, 22, Math.min(7,s+1), 2);
+      // margens
+      // as linhas claras param onde começa a margem vizinha (sem riscos nos cantos)
+      const lx = land(-1,0) ? 4 : 0, rx = land(1,0) ? 28 : 32;
+      const ty = land(0,-1) ? 6 : 0, by = land(0,1) ? 27 : 32;
+      if (land(0,-1)) { f('#6a5436',0,0,32,6); f('#bfa874',0,0,32,3); f('rgba(255,255,255,0.5)',lx,6,rx-lx,1); }
+      if (land(0,1))  { f('#bfa874',0,28,32,4); f('rgba(255,255,255,0.45)',lx,27,rx-lx,1); }
+      if (land(-1,0)) { f('#bfa874',0,0,4,32); f('rgba(255,255,255,0.45)',4,ty,1,by-ty); }
+      if (land(1,0))  { f('#bfa874',28,0,4,32); f('rgba(255,255,255,0.45)',27,ty,1,by-ty); }
       if (rnd(c,r,4) > 0.82) { f('#2e9a54',10,13,12,7); f('#48bc6a',12,13,7,3); f('#ff90c0',17,12,4,4); }
       break;
     }
