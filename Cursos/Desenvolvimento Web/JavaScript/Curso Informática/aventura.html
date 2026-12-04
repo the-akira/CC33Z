@@ -2057,7 +2057,7 @@ const LOOKS = {
   'Inter Preta':  { s:1, h:['bun','#140a06'], a:['headset','bubble','dress'] },
   'Estruda Dos':  { s:1, h:['short','#14306a'], a:['cap','cube'] },
   'Recur São':    { s:0, h:['curly','#a81ca8'], a:['stars','scarf'] },
-  'Orien Tado':   { s:3, h:['short','#1c1004'], a:['tie','mustache','cube'] },
+  'Orien Tado':   { s:3, h:['short','#1c1004'], a:['tie','mustache','cube'], mdy:1 },
   'Big Ômega':    { s:1, h:['bald','#cccccc'], a:['mustache','coat','chart'] },
   'Debug Gina':   { s:2, h:['pony','#4a2a0c'], a:['glasses','bug'] },
   'Algo Ritmo':   { s:4, h:['curly','#3a1466'], a:['headset','note'] },
@@ -2191,8 +2191,9 @@ function buildSprite(look, color, hatColor, dir, frame, blink) {
         if (blink) box(g,'#2a1a14',ex,15,3,1);
         else { box(g,'#2a1a14',ex,13,3,4); box(g,'#ffffff',ex,13,1,1); }
       }
-      if (!side) { box(g,'#f08c80',9,17,2,1); box(g,'#f08c80',21,17,2,1); box(g,'#7a3c30',14,18,4,1); }
-      else box(g,'#7a3c30',dir==='left'?11:18,18,3,1);
+      const mouthC = look.s >= 4 ? '#e8a090' : '#7a3c30'; // pele escura: boca mais clara p/ contraste
+      if (!side) { box(g,'#f08c80',9,17,2,1); box(g,'#f08c80',21,17,2,1); box(g,mouthC,14,(has('glasses')&&!has('mustache'))?19:18,4,1); }
+      else box(g,mouthC,dir==='left'?11:18,has('glasses')?19:18,3,1);
       if (fox) box(g,'#201008',dir==='left'?7:dir==='right'?23:15,16,2,2);
     }
     // Cabelo
@@ -2228,7 +2229,7 @@ function buildSprite(look, color, hatColor, dir, frame, blink) {
     if (has('glasses')) { for (const x of lens) { box(g,'#262638',x,12,5,1); box(g,'#262638',x,17,5,1); box(g,'#262638',x,12,1,6); box(g,'#262638',x+4,12,1,6); } box(g,'#262638',lens[0]+5,14,lens[1]-lens[0]-5,1); }
     if (has('goggles')) { box(g,'#3a3a48',8,8,16,2); for (const x of lens) { box(g,'#c8d0e0',x,7,5,5); box(g,'#4ad8ff',x+1,8,3,3); } }
     if (has('visor'))   { box(g,'#20203a',8+gx-1,12,16,5); box(g,'#4af0ff',9+gx-1,13,14,2); box(g,'#ffffff',10+gx,13,3,1); }
-    if (has('mustache') && !fox) { box(g,look.h[1],side?(dir==='left'?9:17):12,17,side?6:8,2); }
+    if (has('mustache') && !fox) { box(g,look.h[1],side?(dir==='left'?9:17):12,side?18:17+(look.mdy||0),side?6:8,2); }
   }
 
   if (dir === 'down') for (const a of look.a) drawItem(g, a, color);
