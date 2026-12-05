@@ -309,7 +309,8 @@ function paintBuilding(g, m, c, r) {
     box(g, th.roof, 0, 0, 32, 32);
     for (let y = 0; y < 32; y += 8) {
       box(g, shade(th.roof,-0.28), 0, y+6, 32, 2);
-      for (let x = (y%16 ? 0 : 5); x < 32; x += 10) box(g, shade(th.roof,-0.2), x, y, 1, 6);
+      // juntas em posições que fecham em 32px: sem linhas coladas na emenda entre tiles
+      for (const x of (y%16 ? [5,16,27] : [0,11,21])) box(g, shade(th.roof,-0.2), x, y, 1, 6);
       box(g, shade(th.roof,0.16), 0, y, 32, 1);
     }
     const edge = shade(th.roof,-0.5), hi = shade(th.roof,0.35);
